@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+
+#### Cut granularity for the extractive form (§3.1, encoder guidance, informative)
+- Encoders SHOULD select **whole paragraphs** (or whole single-paragraph turns) as the keep/drop unit and place the elision marker between kept units, not inside them. In incremental delivery (§12b) the selection is made per appended delta, so the prefix stays byte-stable.
+- **Measured basis**: at equal ≈ 61 % reduction, paragraph selection roughly halves material hallucinations per answer versus fragment-level extraction (0.55 → 0.29 global / 0.31 per-delta, paired CI > 0) at a coverage cost of 3–4 pp; typed elision markers and reader-driven gap expansion added nothing detectable (pairl-bench M-BLOCKS, agent-business n = 79, R = 3, 2026-11).
+
+### Compatibility
+- **No grammar or validation change**: body format, elision marker and V15 are unchanged; v1.6 parsers and validators accept paragraph-selected bodies as is. Version number open.
+
+---
+
 ## [1.6.1] - 2026-07-13
 
 ### Changed

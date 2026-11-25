@@ -218,6 +218,28 @@ The distinction is load-bearing for auditability: an unmarked `#req`/`#rpt` is e
 what was said; a `mode=cond` record is an editorial artifact. Encoders MUST NOT silently
 substitute condensate for quotation.
 
+**Cut granularity (encoder guidance, informative — unreleased).** The extractive form leaves
+*where* to cut to the encoder; V15 guarantees the fragments are genuine, not that the result
+reads true. Measurement shows the size of the cut unit matters more than its addressability:
+* Short fragments (an anchor without its predicate, a clause without its qualifier) are
+  byte-exact yet invite the reader to reconstruct the missing link — and the reconstruction
+  is where answer-side errors come from.
+* Encoders SHOULD therefore select **whole paragraphs** (or, for single-paragraph turns, the
+  whole turn) as the unit of keep/drop, and use the elision marker between kept units rather
+  than inside them. Snapping fragments to sentence boundaries alone was not sufficient.
+* In incremental delivery (§12b) the selection is made **per appended delta** (each delta
+  spends its own keep budget); earlier deltas are never re-selected, so the body prefix stays
+  byte-stable. Every delta keeps at least its highest-ranked unit.
+* The body format, the elision marker and V15 are unchanged: a paragraph-selecting encoder
+  emits ordinary extractive records, and v1.6 parsers and validators accept them as is.
+
+*Measured basis (pairl-bench, agent-business corpus n = 79, R = 3, same reader/judge, equal
+≈ 61 % reduction):* paragraph selection roughly halves material hallucinations per answer
+versus fragment-level extraction (0.55 → 0.29 whole-history selection; 0.31 with per-delta
+selection, paired CI > 0), at a coverage cost of 3–4 pp versus fragment-level extraction.
+Typed elision markers and reader-driven expansion of addressed gaps added no detectable
+benefit on top (M-BLOCKS protocol, 2026-11-20/21/25).
+
 All records may optionally include `@m=<msg-id>` (turn binding, §3.3) and/or `@rid=<rid>` at the end. Canonical trailing order is `@m=` then `@rid=`.
 
 **Columnar form (v1.5)**: when several records of the same type share a key schema, they MAY be written as a single columnar block (§3.4) — `#type[col,col,...]` declares the keys once, then one positional row per record — instead of repeating `key=` on every line. This is an optional, lossless alternative encoding; the `key=value` form remains fully valid.
