@@ -2,7 +2,7 @@
 name = "pairl"
 version = "1.6.2"
 edition = "2021"
-description = "PAIRL — compact, lossless agent-to-agent message protocol. Parser and validator (rules V1–V12)."
+description = "PAIRL — compact, lossless agent-to-agent message protocol. Parser, validator (rules V1–V12), and canonicalizer/SHA-256 hasher (std only)."
 license = "Apache-2.0"
 repository = "https://github.com/dwehrmann/PAIRL"
 readme = "README.md"

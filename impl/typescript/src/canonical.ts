@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto";
 import type { Message, PairlRecord } from "./model.js";
 
-const HEADER_ORDER = ["v", "id", "mid", "sid", "ts", "p", "parent", "root", "deps", "budget", "limit"];
+const HEADER_ORDER = ["v", "id", "mid", "sid", "ts", "root", "p", "parent", "deps", "budget", "limit"];
+const INTENT_ARG_ORDER = ["t", "s", "l", "m", "a", "u", "fmt"];
 const ATOM_OK = /^[A-Za-z0-9:._/@+-]+$/;
 
 function fmtValue(v: string): string {
@@ -17,7 +18,9 @@ export function serializeRecord(r: PairlRecord): string {
   }
   let head: string;
   if (r.kind === "intent") {
-    const params = Object.entries(r.kv).map(([k, v]) => `${k}=${fmtValue(v)}`).join(",");
+    const known = INTENT_ARG_ORDER.filter((k) => k in r.kv);
+    const extra = Object.keys(r.kv).filter((k) => !INTENT_ARG_ORDER.includes(k)).sort();
+    const params = [...known, ...extra].map((k) => `${k}=${fmtValue(r.kv[k])}`).join(",");
     head = `${r.name}{${params}}`;
   } else if (r.kind === "s") {
     head = r.arg ? `#s ${r.arg}` : "#s";

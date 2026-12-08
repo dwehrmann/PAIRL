@@ -80,12 +80,57 @@ class TestValidate(unittest.TestCase):
         self.assertFalse(r.valid)
         self.assertTrue(any("V11" in e for e in r.errors))
 
+    def test_v5_hash_valid_and_mismatch(self):
+        base = msg("#fact a=1\n")
+        good = parse(f"@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@hash ref:hash:sha256:{compute_hash(base)}\n\n#fact a=1\n")
+        self.assertTrue(validate(good, strict=True).valid)
+        bad = parse("@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@hash ref:hash:sha256:0000\n\n#fact a=1\n")
+        r = validate(bad)
+        self.assertFalse(r.valid)
+        self.assertTrue(any("V5" in e for e in r.errors))
+
+    def test_v7_self_dep_loose_warns_strict_errors(self):
+        m = parse("@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@deps @m1\n\n#fact a=1\n")
+        loose = validate(m, strict=False)
+        self.assertTrue(loose.valid)
+        self.assertTrue(any("V7" in w for w in loose.warnings))
+        strict = validate(m, strict=True)
+        self.assertFalse(strict.valid)
+        self.assertTrue(any("V7" in e for e in strict.errors))
+
+    def test_v10_state_tokens(self):
+        empty = msg("#s\n")
+        self.assertTrue(validate(empty, strict=False).valid)
+        self.assertTrue(any("V10" in w for w in validate(empty, strict=False).warnings))
+        self.assertFalse(validate(empty, strict=True).valid)
+        multi = msg("#s step:1/2\n#s step:2/2\n")
+        res = validate(multi, strict=True)
+        self.assertTrue(res.valid)
+        self.assertTrue(any("V10" in w for w in res.warnings))
+
+    def test_v11_parent_cycle(self):
+        m = msg("#msg t1 r=u parent=t2\n#msg t2 r=a parent=t1\n#fact k=v @m=t1\n")
+        r = validate(m)
+        self.assertFalse(r.valid)
+        self.assertTrue(any("V11" in e and "cycle" in e for e in r.errors))
+
 
 class TestCanonicalAndHash(unittest.TestCase):
     def test_columnar_and_kv_hash_identically(self):
         kv = msg('#evid claim="a b" src=s1 conf=0.5\n#evid claim="c d" src=s2 conf=0.6\n')
         col = msg('#evid[claim,src,conf]\n"a b" s1 0.5\n"c d" s2 0.6\n')
         self.assertEqual(compute_hash(kv), compute_hash(col))
+
+    def test_header_order_root_before_p(self):
+        m = parse("@v 1\n@id m3\n@ts 2026-06-22T10:00:00.000+02:00\n@p m2\n@root m1\n\n#fact a=1\n")
+        canon = canonicalize(m, for_hash=True)
+        self.assertLess(canon.index("@root m1"), canon.index("@p m2"))
+
+    def test_intent_arg_canonical_order(self):
+        a = msg("req{t=demo,s=f,l=1,m=+,a=i,u=lo,fmt=bul,b=foo,z=bar}\n")
+        b = msg("req{z=bar,fmt=bul,u=lo,a=i,m=+,l=1,s=f,b=foo,t=demo}\n")
+        self.assertEqual(canonicalize(a, for_hash=True), canonicalize(b, for_hash=True))
+        self.assertEqual(compute_hash(a), compute_hash(b))
 
     def test_hash_is_stable(self):
         m = msg("#fact a=1\n")

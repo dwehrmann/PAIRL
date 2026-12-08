@@ -1,4 +1,4 @@
-"""PAIRL v1.5 data model and parser.
+"""PAIRL v1.6 data model and parser.
 
 Parses a PAIRL message (headers + body records) into a typed AST, including
 v1.3 turn markers, v1.4 short references, and v1.5 columnar record blocks.

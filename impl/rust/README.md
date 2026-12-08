@@ -53,10 +53,10 @@ followed by a blank line and **body records**:
 - **Columnar blocks** (v1.5) — `#evid[claim,src,conf]` + positional rows — declare
   a repeated key schema once instead of per record (~40% fewer tokens, lossless).
 
-This crate parses all of the above and enforces the conformance rules (V1–V12),
+This crate parses all of the above, enforces the conformance rules (V1–V12),
 including columnar integrity (V12) and the `#fact`/`#ref` columnar prohibition
-(their key is data, not a shared schema). It has no canonical hasher; the Python
-and TypeScript implementations cover canonicalization + SHA-256.
+(their key is data, not a shared schema), and provides std-only canonicalization
+and SHA-256 hashing (`serialize_record`, `canonicalize`, `compute_hash`, `hash_ref`).
 
 ## Install
 

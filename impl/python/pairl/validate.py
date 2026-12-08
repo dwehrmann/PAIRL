@@ -1,10 +1,11 @@
-"""PAIRL v1.5 validation rules (V1–V12) operating on a parsed Message."""
+"""PAIRL v1.6 validation rules (V1–V12) operating on a parsed Message."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
+from .canonical import hash_ref
 from .core import COLUMNAR_FORBIDDEN, Message, split_fields
 
 _REF = re.compile(r"^ref:[A-Za-z0-9_-]+:[^\s]+$")
@@ -49,9 +50,12 @@ def validate(msg: Message, strict: bool = False) -> Result:
     _v1_no_new_facts(msg, res, strict)
     _v2_evidence(msg, res)
     _v3_refs(msg, res)
+    _v5_hash(msg, res)
     _v6_rid_unique(msg, res)
+    _v7_cycles(msg, res, strict)
     _v8_budget(msg, res)
     _v9_tool_chain(msg, res, strict)
+    _v10_state_tokens(msg, res, strict)
     _v11_turn_markers(msg, res)
     _v12_columnar(msg, res)
     return res
@@ -105,8 +109,23 @@ def _v3_refs(msg: Message, res: Result) -> None:
                 res.errors.append(f"V3: invalid @deps entry: {d!r}")
     for k in ("p", "root", "parent"):
         v = msg.headers.get(k)
-        if v and v.startswith("ref:") and not is_valid_ref(v):
+        if not v:
+            continue
+        if (v.startswith("ref:") and not is_valid_ref(v)) or (v.startswith("@") and not is_sloc_ref(v)) or (" " in v):
             res.errors.append(f"V3: invalid ref in @{k}: {v}")
+
+
+def _v5_hash(msg: Message, res: Result) -> None:
+    h = msg.headers.get("hash")
+    if not h:
+        return
+    expected = hash_ref(msg)
+    prefix = "ref:hash:sha256:"
+    if not h.startswith(prefix):
+        res.errors.append(f"V5: unsupported or malformed @hash (expected {expected}, got {h})")
+        return
+    if h[len(prefix):].lower() != expected[len(prefix):]:
+        res.errors.append(f"V5: @hash mismatch (expected {expected}, got {h})")
 
 
 def _v6_rid_unique(msg: Message, res: Result) -> None:
@@ -117,6 +136,32 @@ def _v6_rid_unique(msg: Message, res: Result) -> None:
             if low in seen:
                 res.errors.append(f"V6: duplicate @rid: {r.rid}")
             seen.add(low)
+
+
+def _targets_self(ref_val: str, msg_id: str | None, msg_mid: str | None) -> bool:
+    base = ref_val.split("#", 1)[0]
+    if msg_id and (base == msg_id or base == f"@{msg_id}"):
+        return True
+    if msg_mid and base == msg_mid:
+        return True
+    return False
+
+
+def _v7_cycles(msg: Message, res: Result, strict: bool) -> None:
+    msg_id = msg.headers.get("id")
+    msg_mid = msg.headers.get("mid")
+    if not msg_id and not msg_mid:
+        return
+    for k in ("p", "parent"):
+        v = msg.headers.get(k)
+        if v and _targets_self(v, msg_id, msg_mid):
+            _emit(res, strict, f"V7: circular self-reference in @{k}: {v}")
+    deps = msg.headers.get("deps")
+    if deps:
+        for d in deps.split(","):
+            d = d.strip()
+            if d and _targets_self(d, msg_id, msg_mid):
+                _emit(res, strict, f"V7: circular self-reference in @deps: {d}")
 
 
 def _v8_budget(msg: Message, res: Result) -> None:
@@ -164,22 +209,56 @@ def _v9_tool_chain(msg: Message, res: Result, strict: bool) -> None:
                 res.errors.append(f"V9: #edit 'changes' must be a positive integer: {r.raw}")
 
 
+def _v10_state_tokens(msg: Message, res: Result, strict: bool) -> None:
+    count = 0
+    for r in msg.records:
+        if r.kind != "s":
+            continue
+        count += 1
+        if not r.arg or not r.arg.strip():
+            _emit(res, strict, f"V10: #s missing state value: {r.raw}")
+    if count > 1:
+        res.warnings.append(f"V10: multiple #s records ({count}); only the last is meaningful")
+
+
 def _v11_turn_markers(msg: Message, res: Result) -> None:
     ids: set[str] = set()
     refs: list[tuple[str, str]] = []
+    parent_of: dict[str, str] = {}
     for r in msg.records:
         if r.kind == "marker":
             if r.name in ids:
                 res.errors.append(f"V11: duplicate turn marker {r.name}")
-            ids.add(r.name)
+            if r.name:
+                ids.add(r.name)
             if r.parent and r.parent != "-":
                 refs.append((r.parent, "parent"))
+                if r.name:
+                    parent_of[r.name] = r.parent
         if r.m:
             refs.append((r.m, "@m"))
     if ids:
         for ref_id, kind in refs:
             if ref_id not in ids:
                 res.errors.append(f"V11: {kind}={ref_id} references undeclared turn marker")
+    state: dict[str, int] = {}  # 1 = visiting, 2 = done
+    for start in parent_of:
+        if state.get(start) == 2:
+            continue
+        path: list[str] = []
+        cur: str | None = start
+        while cur is not None and cur in parent_of:
+            st = state.get(cur, 0)
+            if st == 1:
+                res.errors.append(f"V11: cycle in turn marker parent chain (cf. V7): {cur}")
+                break
+            if st == 2:
+                break
+            state[cur] = 1
+            path.append(cur)
+            cur = parent_of[cur]
+        for node in path:
+            state[node] = 2
 
 
 def _v12_columnar(msg: Message, res: Result) -> None:

@@ -1,4 +1,4 @@
-/** PAIRL v1.5 data model. */
+/** PAIRL v1.6 data model. */
 
 export const SPEC_VERSION = "1.6";
 

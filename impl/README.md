@@ -13,19 +13,20 @@ scope.
 
 | Dir | Language | Scope | Tests |
 |-----|----------|-------|-------|
-| [`python/`](python) | Python ≥3.10 (stdlib) | parser · validator · canonicalize+SHA-256 · NL renderer · CLI | `python -m unittest` (29) |
-| [`typescript/`](typescript) | TypeScript / Node ≥18 (ESM) | parse · serialize · validate · canonicalize+SHA-256 · render · encode/decode | `vitest` (29) |
-| [`rust/`](rust) | Rust 2021 (stdlib only) | parser · validator (V1–V12) · CLI | `cargo test` (12) |
+| [`python/`](python) | Python ≥3.10 (stdlib) | parser · validator (V1–V12) · canonicalize+SHA-256 · NL renderer · CLI | `python -m unittest` (48) |
+| [`typescript/`](typescript) | TypeScript / Node ≥18 (ESM) | parse · serialize · validate (V1–V12) · canonicalize+SHA-256 · render · encode/decode | `vitest` (48) |
+| [`rust/`](rust) | Rust 2021 (stdlib only) | parser · validator (V1–V12) · canonicalize+SHA-256 · CLI | `cargo test` (18) |
 
 Each test count includes the shared [`conformance/`](conformance) corpus that all
-three run (14 vectors), so the implementations are verified to agree on validity,
-error reporting, and — for Python/TypeScript — the canonical SHA-256 hashes.
+three run (27 vectors), so the implementations are verified to agree on validity,
+error reporting, and canonical SHA-256 hashes across Python, TypeScript, and Rust.
 
 ## Shared guarantees
 
-- **Columnar invariance (§9.4a):** the Python and TypeScript canonicalizers
-  expand `#type[col,…]` columnar blocks to `#type key=value` records before
-  hashing, so a message produces the **same SHA-256** in either form.
+- **Columnar invariance (§9.4a) & canonicalization (§9.1, §9.3):** all three
+  canonicalizers (Python, TypeScript, Rust) enforce §9.1 header order (`@root`
+  before `@p`), §9.3 intent parameter sorting, and expand `#type[col,…]` columnar
+  blocks before hashing, so a message produces the **same SHA-256** everywhere.
 - **Validation parity:** the same rule set (V1–V12) across implementations;
   columnar integrity (V12) and the `#fact`/`#ref` columnar prohibition are
   enforced everywhere.

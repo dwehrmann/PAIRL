@@ -11,7 +11,9 @@ import hashlib
 from .core import Message, Record
 
 # Canonical header order (§9.1). Unknown headers are appended, sorted.
-_HEADER_ORDER = ["v", "id", "mid", "sid", "ts", "p", "parent", "root", "deps", "budget", "limit"]
+_HEADER_ORDER = ["v", "id", "mid", "sid", "ts", "root", "p", "parent", "deps", "budget", "limit"]
+# Canonical intent parameter order (§9.3). Unknown keys follow, sorted lexicographically.
+_INTENT_ARG_ORDER = ["t", "s", "l", "m", "a", "u", "fmt"]
 _ATOM_OK = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:._/@+-")
 
 
@@ -32,8 +34,10 @@ def serialize_record(r: Record) -> str:
         return f"#{r.name}"
 
     if r.kind == "intent":
-        params = ",".join(f"{k}={_fmt_value(v)}" for k, v in r.kv.items())
-        head = f"{r.name}{{{params}}}" if r.kv or True else r.name
+        known = [k for k in _INTENT_ARG_ORDER if k in r.kv]
+        extra = sorted(k for k in r.kv if k not in _INTENT_ARG_ORDER)
+        params = ",".join(f"{k}={_fmt_value(r.kv[k])}" for k in known + extra)
+        head = f"{r.name}{{{params}}}"
     elif r.kind == "s":
         head = f"#s {r.arg}" if r.arg else "#s"
     else:

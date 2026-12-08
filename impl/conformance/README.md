@@ -15,8 +15,8 @@ Each case is a directive line followed by a verbatim PAIRL body:
 
 - **valid** — whether `validate()` must accept the message.
 - **expect-substr** — for invalid cases, a substring that must appear in some error.
-- **hash** — the canonical SHA-256 (SPEC §9). Implementations with a hasher
-  (Python, TypeScript) assert it; the Rust validator (std-only, no hasher) skips it.
+- **hash** — the canonical SHA-256 (SPEC §9). All three reference implementations
+  (Python, TypeScript, Rust) assert it.
 
 `evid_kv` and `evid_columnar` carry the **same** hash on purpose — columnar
 invariance (§9.4a): a message hashes identically in `key=value` or columnar form.

@@ -34,6 +34,11 @@ jobs:
       - name: Run test suite + conformance corpus
         working-directory: impl/python
         run: python -m unittest discover -s tests -v
+      - name: Validate all examples (strict)
+        run: |
+          for f in examples/*.pairl; do
+            PYTHONPATH=impl/python python -m pairl validate --strict "$f"
+          done
 
   typescript:
     name: TypeScript tests
@@ -59,3 +64,8 @@ jobs:
       - name: Test
         working-directory: impl/rust
         run: cargo test
+      - name: Validate all examples (strict)
+        run: |
+          for f in examples/*.pairl; do
+            cargo run --manifest-path impl/rust/Cargo.toml --quiet --bin pairl-validate -- --strict "$f"
+          done

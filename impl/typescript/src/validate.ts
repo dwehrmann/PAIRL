@@ -1,5 +1,6 @@
-/** PAIRL v1.5 validation rules (V1–V12). */
+/** PAIRL v1.6 validation rules (V1–V12). */
 
+import { hashRef } from "./canonical.js";
 import { COLUMNAR_FORBIDDEN, type Message, type PairlRecord } from "./model.js";
 
 const REF = /^ref:[A-Za-z0-9_-]+:[^\s]+$/;
@@ -67,6 +68,24 @@ export function validate(msg: Message, strict = false): Result {
     for (const d of msg.headers.deps.split(",").map((x) => x.trim()))
       if (!d || !(isValidRef(d) || isSlocRef(d) || BARE_DEP.test(d)))
         errors.push(`V3: invalid @deps entry: ${JSON.stringify(d)}`);
+  for (const k of ["p", "root", "parent"] as const) {
+    const v = msg.headers[k];
+    if (!v) continue;
+    if ((v.startsWith("ref:") && !isValidRef(v)) || (v.startsWith("@") && !isSlocRef(v)) || v.includes(" "))
+      errors.push(`V3: invalid ref in @${k}: ${v}`);
+  }
+
+  // V5 — canonicalization safety (@hash verification)
+  if (msg.headers.hash) {
+    const h = msg.headers.hash;
+    const expected = hashRef(msg);
+    const prefix = "ref:hash:sha256:";
+    if (!h.startsWith(prefix)) {
+      errors.push(`V5: unsupported or malformed @hash (expected ${expected}, got ${h})`);
+    } else if (h.slice(prefix.length).toLowerCase() !== expected.slice(prefix.length)) {
+      errors.push(`V5: @hash mismatch (expected ${expected}, got ${h})`);
+    }
+  }
 
   // V6 — RID uniqueness
   const seen = new Set<string>();
@@ -75,6 +94,27 @@ export function validate(msg: Message, strict = false): Result {
     const low = r.rid.toLowerCase();
     if (seen.has(low)) errors.push(`V6: duplicate @rid: ${r.rid}`);
     seen.add(low);
+  }
+
+  // V7 — circular dependency detection (single-message self-reference)
+  const msgId = msg.headers.id;
+  const msgMid = msg.headers.mid;
+  const targetsSelf = (refVal: string): boolean => {
+    const base = refVal.split("#", 1)[0];
+    if (msgId && (base === msgId || base === `@${msgId}`)) return true;
+    if (msgMid && base === msgMid) return true;
+    return false;
+  };
+  if (msgId || msgMid) {
+    for (const k of ["p", "parent"] as const) {
+      const v = msg.headers[k];
+      if (v && targetsSelf(v)) emit(strict, `V7: circular self-reference in @${k}: ${v}`);
+    }
+    if (msg.headers.deps) {
+      for (const d of msg.headers.deps.split(",").map((x) => x.trim())) {
+        if (d && targetsSelf(d)) emit(strict, `V7: circular self-reference in @deps: ${d}`);
+      }
+    }
   }
 
   // V8 — budget compliance
@@ -108,20 +148,52 @@ export function validate(msg: Message, strict = false): Result {
     }
   }
 
+  // V10 — state token validity
+  let stateCount = 0;
+  for (const r of msg.records) {
+    if (r.kind !== "s") continue;
+    stateCount++;
+    if (!r.arg || !r.arg.trim()) emit(strict, `V10: #s missing state value: ${r.raw}`);
+  }
+  if (stateCount > 1)
+    warnings.push(`V10: multiple #s records (${stateCount}); only the last is meaningful`);
+
   // V11 — turn marker integrity
   const ids = new Set<string>();
   const refs: Array<[string, string]> = [];
+  const parentOf = new Map<string, string>();
   for (const r of msg.records) {
     if (r.kind === "marker") {
       if (r.name && ids.has(r.name)) errors.push(`V11: duplicate turn marker ${r.name}`);
       if (r.name) ids.add(r.name);
-      if (r.parent && r.parent !== "-") refs.push([r.parent, "parent"]);
+      if (r.parent && r.parent !== "-") {
+        refs.push([r.parent, "parent"]);
+        if (r.name) parentOf.set(r.name, r.parent);
+      }
     }
     if (r.m) refs.push([r.m, "@m"]);
   }
   if (ids.size)
     for (const [id, kind] of refs)
       if (!ids.has(id)) errors.push(`V11: ${kind}=${id} references undeclared turn marker`);
+  const cycleState = new Map<string, number>(); // 1 = visiting, 2 = done
+  for (const start of parentOf.keys()) {
+    if (cycleState.get(start) === 2) continue;
+    const path: string[] = [];
+    let cur: string | undefined = start;
+    while (cur !== undefined && parentOf.has(cur)) {
+      const st = cycleState.get(cur) ?? 0;
+      if (st === 1) {
+        errors.push(`V11: cycle in turn marker parent chain (cf. V7): ${cur}`);
+        break;
+      }
+      if (st === 2) break;
+      cycleState.set(cur, 1);
+      path.push(cur);
+      cur = parentOf.get(cur);
+    }
+    for (const node of path) cycleState.set(node, 2);
+  }
 
   // V12 — columnar block integrity
   for (const blk of msg.blocks) {

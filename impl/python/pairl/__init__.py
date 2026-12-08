@@ -1,4 +1,4 @@
-"""PAIRL v1.5 reference implementation: parser, validator, canonicalizer, renderer."""
+"""PAIRL v1.6 reference implementation: parser, validator, canonicalizer, renderer."""
 
 from .core import (
     SPEC_VERSION,

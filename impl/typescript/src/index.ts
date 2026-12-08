@@ -1,4 +1,4 @@
-/** PAIRL v1.5 reference library: parse, serialize, validate, canonicalize, render. */
+/** PAIRL v1.6 reference library: parse, serialize, validate, canonicalize, render. */
 
 export { SPEC_VERSION, messageId } from "./model.js";
 export type { Message, PairlRecord, ColumnarBlock, Field } from "./model.js";

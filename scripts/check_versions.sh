@@ -8,7 +8,7 @@
 #   scripts/check_versions.sh v1.5.1     # leading "v" is stripped (git tag form)
 #
 # Note: this checks PACKAGE versions (package.json / pyproject.toml / Cargo.toml),
-# which are released as a unit. The SPEC_VERSION constant ("1.5") is a separate,
+# which are released as a unit. The SPEC_VERSION constant ("1.6") is a separate,
 # slower-moving concept and is intentionally not tied to the package version.
 set -euo pipefail
 

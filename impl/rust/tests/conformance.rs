@@ -1,13 +1,12 @@
 //! Runs the shared cross-implementation conformance corpus (impl/conformance).
-//! Rust has no canonical hasher (std only), so it checks validity + error
-//! substrings; Python/TypeScript additionally check the SHA-256 hashes.
+//! Checks validity, error substrings, and canonical SHA-256 hashes (SPEC §9).
 
-use pairl::{parse, validate};
+use pairl::{compute_hash, parse, validate};
 
 type Case = (String, bool, bool, String, String); // name, strict, valid, hash, substr
 
 fn run(cur: &Option<Case>, body: &str, failures: &mut Vec<String>) {
-    let Some((name, strict, valid, _hash, substr)) = cur else { return };
+    let Some((name, strict, valid, hash, substr)) = cur else { return };
     let msg = parse(body);
     let res = validate(&msg, *strict);
     if res.valid() != *valid {
@@ -15,6 +14,12 @@ fn run(cur: &Option<Case>, body: &str, failures: &mut Vec<String>) {
     }
     if !*valid && substr != "-" && !res.errors.iter().any(|e| e.contains(substr.as_str())) {
         failures.push(format!("{name}: {substr:?} not found in {:?}", res.errors));
+    }
+    if hash != "-" {
+        let got = compute_hash(&msg);
+        if got != *hash {
+            failures.push(format!("{name}: hash mismatch (expected {hash}, got {got})"));
+        }
     }
 }
 

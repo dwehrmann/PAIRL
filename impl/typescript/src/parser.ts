@@ -1,4 +1,4 @@
-/** PAIRL v1.5 parser: text -> Message AST (incl. columnar blocks, turn markers). */
+/** PAIRL v1.6 parser: text -> Message AST (incl. columnar blocks, turn markers). */
 
 import type { ColumnarBlock, Field, Message, PairlRecord } from "./model.js";
 

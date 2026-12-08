@@ -116,7 +116,7 @@ We welcome reference implementations in any language. Priority languages:
 
 **Core Features** (must-have):
 * Parser (headers + records)
-* Validator (V1-V8 rules, configurable strict/loose)
+* Validator (V1–V12 rules, configurable strict/loose)
 * Canonicalizer (for hashing/diffing)
 * Basic ref resolver (extensible)
 
@@ -135,7 +135,7 @@ We welcome reference implementations in any language. Priority languages:
 
 ### Where to Submit
 
-* Create `implementations/<language>/` directory
+* Create `impl/<language>/` directory
 * Include README, tests, and examples
 * Add entry to main README's "Implementations" section
 

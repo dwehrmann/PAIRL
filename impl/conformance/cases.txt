@@ -1,15 +1,15 @@
-# PAIRL v1.5 cross-implementation conformance corpus.
+# PAIRL v1.6 cross-implementation conformance corpus.
 #
 # Each case starts with a directive line:
 #   @@@CASE <name>|<strict 0/1>|<valid 0/1>|<hash hex or ->|<expect-substr or ->
 # followed by the PAIRL message body (verbatim, until the next @@@CASE / EOF).
 #
-# All implementations run every case: parse + validate, asserting validity and,
-# for invalid cases, that <expect-substr> appears in some error. Implementations
-# with a canonical hasher (Python, TypeScript) additionally assert the SHA-256.
+# All implementations (Python, TypeScript, Rust) run every case: parse +
+# validate, asserting validity, expected error substrings for invalid cases,
+# and canonical SHA-256 hashes (SPEC §9).
 # The hash for evid_kv and evid_columnar is IDENTICAL by design (columnar
-# invariance, SPEC §9.4a). Lines starting with '#' before the first @@@CASE are
-# comments.
+# invariance, SPEC §9.4a), as is intent_arg_canonical_a / _b (SPEC §9.3).
+# Lines starting with '#' before the first @@@CASE are comments.
 @@@CASE basic|0|1|8c86475e240e0bd876bde8f0779a42a1b2686db7eb009780c25db494ab00d68f|-
 @v 1
 @id m1
@@ -149,3 +149,65 @@ req{t=x} @rid=a1
 #req content="Opens a database migration and flags extension compatibility as a concern." mode=cond @rid=q1
 #fact current_version="PG 12" @rid=f1
 #fact target_version="PG 16" @rid=f2
+@@@CASE header_root_before_p|0|1|3fc3a3804e9dd929635ea3655cbdba4d3254eb4b72cbdca51059b2a7999be48e|-
+@v 1
+@id m3
+@ts 2026-06-22T10:00:00.000+02:00
+@p m2
+@root m1
+
+#fact ok=true
+@@@CASE intent_arg_canonical_a|1|1|c983ce6169418acf7d9221ef9884166f980e1c9ec225ea2e35a40995c1252882|-
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+
+req{t=demo,s=f,l=1,m=+,fmt=bul,z=bar,b=foo}
+@@@CASE intent_arg_canonical_b|1|1|c983ce6169418acf7d9221ef9884166f980e1c9ec225ea2e35a40995c1252882|-
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+
+req{z=bar,fmt=bul,l=1,b=foo,m=+,s=f,t=demo}
+@@@CASE v5_hash_valid|1|1|6b9ea25b0ba76065db70ba9099d2ded286b0836f4f2d70011df446389cd3a5ca|-
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+@hash ref:hash:sha256:6b9ea25b0ba76065db70ba9099d2ded286b0836f4f2d70011df446389cd3a5ca
+
+#fact verified=true
+@@@CASE v5_hash_mismatch|0|0|-|V5
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+@hash ref:hash:sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+#fact verified=true
+@@@CASE v3_bad_parent_ref|0|0|-|V3
+@v 1
+@id m2
+@ts 2026-06-22T10:00:00.000+02:00
+@p ref:onlytwo
+
+#fact ok=true
+@@@CASE v7_self_parent_strict|1|0|-|V7
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+@p m1
+
+#fact ok=true
+@@@CASE v10_empty_state_strict|1|0|-|V10
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+
+#s
+@@@CASE v11_marker_parent_cycle|0|0|-|V11
+@v 1
+@id m1
+@ts 2026-06-22T10:00:00.000+02:00
+
+#msg t1 r=u parent=t2
+#msg t2 r=a parent=t1
+#fact ok=true @m=t1

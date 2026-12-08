@@ -1,4 +1,4 @@
-use pairl::{parse, validate};
+use pairl::{canonicalize, compute_hash, parse, validate};
 
 const HEADER: &str = "@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n\n";
 
@@ -88,4 +88,64 @@ fn v8_flags_budget_overrun() {
 fn v11_flags_dangling_m_ref() {
     let r = validate(&msg("#u1\nreq{t=x} @rid=a1\n#fact k=v @m=a9 @rid=f1\n"), false);
     assert!(r.errors.iter().any(|e| e.contains("V11")));
+}
+
+#[test]
+fn v5_verifies_hash_valid_and_mismatch() {
+    let h = compute_hash(&msg("#fact a=1\n"));
+    let good = parse(&format!(
+        "@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@hash ref:hash:sha256:{h}\n\n#fact a=1\n"
+    ));
+    assert!(validate(&good, true).valid());
+    let bad = parse("@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@hash ref:hash:sha256:0000\n\n#fact a=1\n");
+    assert!(validate(&bad, false).errors.iter().any(|e| e.contains("V5")));
+}
+
+#[test]
+fn v7_self_dep_loose_warns_strict_errors() {
+    let m = parse("@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@deps @m1\n\n#fact a=1\n");
+    let loose = validate(&m, false);
+    assert!(loose.valid());
+    assert!(loose.warnings.iter().any(|w| w.contains("V7")));
+    let strict = validate(&m, true);
+    assert!(!strict.valid());
+    assert!(strict.errors.iter().any(|e| e.contains("V7")));
+}
+
+#[test]
+fn v10_state_token_checks() {
+    let empty = msg("#s\n");
+    assert!(validate(&empty, false).valid());
+    assert!(validate(&empty, false).warnings.iter().any(|w| w.contains("V10")));
+    assert!(!validate(&empty, true).valid());
+    let multi = msg("#s step:1/2\n#s step:2/2\n");
+    let res = validate(&multi, true);
+    assert!(res.valid());
+    assert!(res.warnings.iter().any(|w| w.contains("V10")));
+}
+
+#[test]
+fn v11_detects_parent_cycle() {
+    let r = validate(&msg("#msg t1 r=u parent=t2\n#msg t2 r=a parent=t1\n#fact k=v @m=t1\n"), false);
+    assert!(!r.valid());
+    assert!(r.errors.iter().any(|e| e.contains("V11") && e.contains("cycle")));
+}
+
+#[test]
+fn canonical_header_order_and_intent_sort() {
+    let m = parse("@v 1\n@id m3\n@ts 2026-06-22T10:00:00.000+02:00\n@p m2\n@root m1\n\n#fact a=1\n");
+    let c = canonicalize(&m, true);
+    assert!(c.find("@root m1").unwrap() < c.find("@p m2").unwrap());
+
+    let a = msg("req{t=demo,s=f,l=1,m=+,a=i,u=lo,fmt=bul,b=foo,z=bar}\n");
+    let b = msg("req{z=bar,fmt=bul,u=lo,a=i,m=+,l=1,s=f,b=foo,t=demo}\n");
+    assert_eq!(canonicalize(&a, true), canonicalize(&b, true));
+    assert_eq!(compute_hash(&a), compute_hash(&b));
+}
+
+#[test]
+fn columnar_and_kv_hash_identically() {
+    let kv = msg("#evid claim=\"a b\" src=s1 conf=0.5\n#evid claim=\"c d\" src=s2 conf=0.6\n");
+    let col = msg("#evid[claim,src,conf]\n\"a b\" s1 0.5\n\"c d\" s2 0.6\n");
+    assert_eq!(compute_hash(&kv), compute_hash(&col));
 }

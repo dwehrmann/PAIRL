@@ -3,7 +3,7 @@
 @ts 2026-01-31T17:00:00.000+01:00
 @p m4
 @budget 0.50USD
-@hash ref:hash:sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+@hash ref:hash:sha256:112a5ca24b1d423e2c504b83259dd031d97d379451e39ef90ec441d9d7871efa
 
 rpt{t=final_report,s=f,l=3,m=+,a=c,u=lo,fmt=par} @rid=a1
 #fact report_title="AI Trends 2026: Comprehensive Analysis" @rid=f1

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parse, validate, computeHash, render, encode, decode } from "../src/index.js";
+import { parse, validate, canonicalize, computeHash, render, encode, decode } from "../src/index.js";
 
 const HEADER = "@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n\n";
 const msg = (body: string) => parse(HEADER + body);
@@ -60,6 +60,37 @@ describe("validate (V1–V12)", () => {
   it("V11: flags dangling @m=", () => {
     expect(validate(msg("#u1\nreq{t=x} @rid=a1\n#fact k=v @m=a9 @rid=f1\n")).errors.some((e) => e.includes("V11"))).toBe(true);
   });
+  it("V5: verifies @hash valid and mismatch", () => {
+    const h = computeHash(msg("#fact a=1\n"));
+    const good = parse(`@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@hash ref:hash:sha256:${h}\n\n#fact a=1\n`);
+    expect(validate(good, true).valid).toBe(true);
+    const bad = parse("@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@hash ref:hash:sha256:0000\n\n#fact a=1\n");
+    expect(validate(bad).errors.some((e) => e.includes("V5"))).toBe(true);
+  });
+  it("V7: warns in loose mode and errors in strict mode on self-reference", () => {
+    const m = parse("@v 1\n@id m1\n@ts 2026-06-22T10:00:00.000+02:00\n@deps @m1\n\n#fact a=1\n");
+    const loose = validate(m, false);
+    expect(loose.valid).toBe(true);
+    expect(loose.warnings.some((w) => w.includes("V7"))).toBe(true);
+    const strict = validate(m, true);
+    expect(strict.valid).toBe(false);
+    expect(strict.errors.some((e) => e.includes("V7"))).toBe(true);
+  });
+  it("V10: checks empty and multiple #s state tokens", () => {
+    const empty = msg("#s\n");
+    expect(validate(empty, false).valid).toBe(true);
+    expect(validate(empty, false).warnings.some((w) => w.includes("V10"))).toBe(true);
+    expect(validate(empty, true).valid).toBe(false);
+    const multi = msg("#s step:1/2\n#s step:2/2\n");
+    const res = validate(multi, true);
+    expect(res.valid).toBe(true);
+    expect(res.warnings.some((w) => w.includes("V10"))).toBe(true);
+  });
+  it("V11: detects #msg parent= cycle", () => {
+    const r = validate(msg("#msg t1 r=u parent=t2\n#msg t2 r=a parent=t1\n#fact k=v @m=t1\n"));
+    expect(r.valid).toBe(false);
+    expect(r.errors.some((e) => e.includes("V11") && e.includes("cycle"))).toBe(true);
+  });
 });
 
 describe("canonical + hash", () => {
@@ -67,6 +98,17 @@ describe("canonical + hash", () => {
     const kv = msg('#evid claim="a b" src=s1 conf=0.5\n#evid claim="c d" src=s2 conf=0.6\n');
     const col = msg('#evid[claim,src,conf]\n"a b" s1 0.5\n"c d" s2 0.6\n');
     expect(computeHash(kv)).toBe(computeHash(col));
+  });
+  it("orders @root before @p per §9.1", () => {
+    const m = parse("@v 1\n@id m3\n@ts 2026-06-22T10:00:00.000+02:00\n@p m2\n@root m1\n\n#fact a=1\n");
+    const canon = canonicalize(m, true);
+    expect(canon.indexOf("@root m1")).toBeLessThan(canon.indexOf("@p m2"));
+  });
+  it("sorts intent args per §9.3", () => {
+    const a = msg("req{t=demo,s=f,l=1,m=+,a=i,u=lo,fmt=bul,b=foo,z=bar}\n");
+    const b = msg("req{z=bar,fmt=bul,u=lo,a=i,m=+,l=1,s=f,b=foo,t=demo}\n");
+    expect(canonicalize(a, true)).toBe(canonicalize(b, true));
+    expect(computeHash(a)).toBe(computeHash(b));
   });
   it("hash is 64 hex chars and stable across encode/decode", () => {
     const m = msg("#fact a=1\n");
