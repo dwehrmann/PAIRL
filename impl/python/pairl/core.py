@@ -33,6 +33,8 @@ class Record:
     kv: dict[str, str] = field(default_factory=dict)
     rid: Optional[str] = None
     m: Optional[str] = None        # @m= turn binding
+    src: Optional[str] = None      # K1 @src=<rid> provenance tag
+    sup: Optional[str] = None      # K1 @sup=<old_rid> supersession tag
     raw: str = ""
     from_columnar: bool = False
     # marker-specific
@@ -137,20 +139,24 @@ def _parse_kvpairs(s: str) -> dict[str, str]:
     return kv
 
 
-def _strip_trailing_tags(line: str) -> tuple[str, Optional[str], Optional[str]]:
-    """Return (line_without_tags, m, rid)."""
-    m_val = rid_val = None
-    # iteratively peel trailing @m=/@rid= tokens
+def _strip_trailing_tags(line: str) -> tuple[str, Optional[str], Optional[str], Optional[str], Optional[str]]:
+    """Return (line_without_tags, m, rid, src, sup)."""
+    m_val = rid_val = src_val = sup_val = None
     while True:
-        mt = re.search(r"\s+@(m|rid)=([^\s]+)\s*$", line)
+        mt = re.search(r"\s+@(m|rid|src|sup)=([^\s]+)\s*$", line)
         if not mt:
             break
-        if mt.group(1) == "rid":
-            rid_val = mt.group(2)
+        k, v = mt.group(1), mt.group(2)
+        if k == "rid":
+            rid_val = v
+        elif k == "m":
+            m_val = v
+        elif k == "src":
+            src_val = v
         else:
-            m_val = mt.group(2)
+            sup_val = v
         line = line[: mt.start()]
-    return line.rstrip(), m_val, rid_val
+    return line.rstrip(), m_val, rid_val, src_val, sup_val
 
 
 def _parse_body_lines(body_part: str, msg: Message) -> None:
@@ -184,11 +190,11 @@ def _parse_body_lines(body_part: str, msg: Message) -> None:
                 row = lines[i].strip()
                 if not row or row.startswith("#") or row in ("---", "--- recent ---", ">>>", "<<<"):
                     break
-                fields, mval, ridval = _strip_trailing_tags(row)
+                fields, mval, ridval, srcval, supval = _strip_trailing_tags(row)
                 cells = split_fields(fields)
                 rows.append(cells)
                 rec = Record(kind=rtype, name=rtype, from_columnar=True, raw=lines[i],
-                             rid=ridval, m=mval)
+                             rid=ridval, m=mval, src=srcval, sup=supval)
                 for col, (val, _q) in zip(cols, cells):
                     rec.kv[col] = val
                 msg.records.append(rec)
@@ -257,7 +263,7 @@ def _parse_record(line: str) -> Record:
         return Record(kind="marker", name=mm.group(1), role=mm.group(2),
                       parent=mm.group(3), raw=raw)
 
-    body, mval, ridval = _strip_trailing_tags(line)
+    body, mval, ridval, srcval, supval = _strip_trailing_tags(line)
 
     if body.startswith("#"):
         mtype = re.match(r"^#([a-z][a-z0-9_]*)\s*(.*)$", body, re.DOTALL)
@@ -266,9 +272,9 @@ def _parse_record(line: str) -> Record:
             if tag == "s":
                 # #s carries a positional <phase>:<progress> payload, not key=value (§7.5)
                 return Record(kind="s", name="s", arg=rest.strip() or None,
-                              rid=ridval, m=mval, raw=raw)
+                              rid=ridval, m=mval, src=srcval, sup=supval, raw=raw)
             return Record(kind=tag, name=tag, kv=_parse_kvpairs(rest),
-                          rid=ridval, m=mval, raw=raw)
+                          rid=ridval, m=mval, src=srcval, sup=supval, raw=raw)
 
     # intent: name{params}
     im = _INTENT.match(body)
@@ -278,6 +284,6 @@ def _parse_record(line: str) -> Record:
         if im.group(2):
             inner = im.group(2)[1:-1]
             params = _parse_kvpairs(inner)
-        return Record(kind="intent", name=name, kv=params, rid=ridval, m=mval, raw=raw)
+        return Record(kind="intent", name=name, kv=params, rid=ridval, m=mval, src=srcval, sup=supval, raw=raw)
 
-    return Record(kind="unknown", raw=raw, rid=ridval, m=mval)
+    return Record(kind="unknown", raw=raw, rid=ridval, m=mval, src=srcval, sup=supval)

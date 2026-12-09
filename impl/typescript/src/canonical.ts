@@ -31,6 +31,8 @@ export function serializeRecord(r: PairlRecord): string {
   let trail = "";
   if (r.m) trail += ` @m=${r.m}`;
   if (r.rid) trail += ` @rid=${r.rid}`;
+  if (r.src) trail += ` @src=${r.src}`;
+  if (r.sup) trail += ` @sup=${r.sup}`;
   return head + trail;
 }
 

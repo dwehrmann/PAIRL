@@ -39,6 +39,11 @@ export {
 export type { SessionState, SessionAppendResult } from "./session.js";
 export { sha256Hex, verifyAuditProof } from "./audit.js";
 export type { PairlAuditProof, AuditVerifyOptions, AuditVerifyResult } from "./audit.js";
+export {
+  materializeContextRegister,
+  verifyContextRegister,
+} from "./context-register.js";
+export type { ContextRegisterView } from "./context-register.js";
 
 import { parse } from "./parser.js";
 import { canonicalize } from "./canonical.js";

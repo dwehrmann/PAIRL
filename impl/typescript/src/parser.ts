@@ -62,18 +62,22 @@ function parseKvpairs(s: string): Record<string, string> {
   return kv;
 }
 
-function stripTrailingTags(line: string): { body: string; m?: string; rid?: string } {
+function stripTrailingTags(line: string): { body: string; m?: string; rid?: string; src?: string; sup?: string } {
   let m: string | undefined;
   let rid: string | undefined;
+  let src: string | undefined;
+  let sup: string | undefined;
   let cur = line;
   for (;;) {
-    const mt = /\s+@(m|rid)=(\S+)\s*$/.exec(cur);
+    const mt = /\s+@(m|rid|src|sup)=(\S+)\s*$/.exec(cur);
     if (!mt) break;
     if (mt[1] === "rid") rid = mt[2];
-    else m = mt[2];
+    else if (mt[1] === "m") m = mt[2];
+    else if (mt[1] === "src") src = mt[2];
+    else sup = mt[2];
     cur = cur.slice(0, mt.index);
   }
-  return { body: cur.replace(/\s+$/, ""), m, rid };
+  return { body: cur.replace(/\s+$/, ""), m, rid, src, sup };
 }
 
 function parseBodyLines(bodyPart: string, msg: Message): void {
@@ -97,10 +101,10 @@ function parseBodyLines(bodyPart: string, msg: Message): void {
       while (i < lines.length) {
         const row = lines[i].trim();
         if (!row || row.startsWith("#") || row === "---" || row === "--- recent ---" || row === ">>>" || row === "<<<") break;
-        const { body, m, rid } = stripTrailingTags(row);
+        const { body, m, rid, src, sup } = stripTrailingTags(row);
         const cells = splitFields(body);
         rows.push(cells);
-        const rec: PairlRecord = { kind: rtype, name: rtype, kv: {}, raw: lines[i], fromColumnar: true, m, rid };
+        const rec: PairlRecord = { kind: rtype, name: rtype, kv: {}, raw: lines[i], fromColumnar: true, m, rid, src, sup };
         columns.forEach((col, idx) => { if (idx < cells.length) rec.kv[col] = cells[idx].value; });
         msg.records.push(rec);
         i++;
@@ -160,14 +164,14 @@ function parseRecord(line: string): PairlRecord {
   const mm = MSG_MARKER.exec(line);
   if (mm) return { kind: "marker", name: mm[1], role: mm[2], parent: mm[3], kv: {}, raw: line };
 
-  const { body, m, rid } = stripTrailingTags(line);
+  const { body, m, rid, src, sup } = stripTrailingTags(line);
 
   if (body.startsWith("#")) {
     const hr = HASH_REC.exec(body);
     if (hr) {
       // #s carries a positional <phase>:<progress> payload, not key=value (§7.5)
-      if (hr[1] === "s") return { kind: "s", name: "s", kv: {}, arg: hr[2].trim() || undefined, rid, m, raw: line };
-      return { kind: hr[1], name: hr[1], kv: parseKvpairs(hr[2]), rid, m, raw: line };
+      if (hr[1] === "s") return { kind: "s", name: "s", kv: {}, arg: hr[2].trim() || undefined, rid, m, src, sup, raw: line };
+      return { kind: hr[1], name: hr[1], kv: parseKvpairs(hr[2]), rid, m, src, sup, raw: line };
     }
   }
 
@@ -175,8 +179,8 @@ function parseRecord(line: string): PairlRecord {
   if (im) {
     const name = im[1];
     const kv = im[2] ? parseKvpairs(im[2].slice(1, -1)) : {};
-    return { kind: "intent", name, kv, rid, m, raw: line };
+    return { kind: "intent", name, kv, rid, m, src, sup, raw: line };
   }
 
-  return { kind: "unknown", kv: {}, rid, m, raw: line };
+  return { kind: "unknown", kv: {}, rid, m, src, sup, raw: line };
 }

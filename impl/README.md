@@ -16,9 +16,9 @@ proof verification.
 
 | Dir | Language | Scope | Tests |
 |-----|----------|-------|-------|
-| [`python/`](python) | Python ≥3.10 (stdlib) | parser · validator (V1–V15) · canonicalize+SHA-256 · V15/§12a/§12b/audit · renderer · CLI | `python -m unittest` (53) |
-| [`typescript/`](typescript) | TypeScript / Node ≥18 (ESM) | parse · serialize · validate (V1–V15) · canonicalize+SHA-256 · V15/§12a/§12b/audit · render · encode/decode | `vitest` (56) |
-| [`rust/`](rust) | Rust 2021 (stdlib only) | parser · validator (V1–V15) · canonicalize+SHA-256 · V15/§12a/§12b/audit · CLI | `cargo test` (21) |
+| [`python/`](python) | Python ≥3.10 (stdlib) | parser · validator (V1–V16) · canonicalize+SHA-256 · V15/§12a/§12b/K1/audit · renderer · CLI (`verify-audit`, `state`) | `python -m unittest` (54) |
+| [`typescript/`](typescript) | TypeScript / Node ≥18 (ESM) | parse · serialize · validate (V1–V16) · canonicalize+SHA-256 · V15/§12a/§12b/K1/audit · render · CLI (`verify-audit`, `state`) | `vitest` (58) |
+| [`rust/`](rust) | Rust 2021 (stdlib only) | parser · validator (V1–V16) · canonicalize+SHA-256 · V15/§12a/§12b/K1/audit · CLI | `cargo test` (22) |
 
 Each test count includes the shared [`conformance/`](conformance) corpus that all
 three run (27 vectors), so the implementations are verified to agree on validity,

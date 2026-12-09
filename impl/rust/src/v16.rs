@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{sha256_hex, ValidationResult};
+use crate::{parse, parse_body, serialize_record, sha256_hex, Message, Record, ValidationResult};
 
 pub const EXTRACT_REQ_FALLBACK: usize = 500;
 pub const EXTRACT_RPT_FALLBACK: usize = 800;
@@ -735,5 +735,174 @@ pub fn verify_audit_proof(proof: &AuditProof, opts: &AuditVerifyOptions<'_>) -> 
     }
 
     res.valid = res.errors.is_empty();
+    res
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ContextRegisterView {
+    pub active: Vec<Record>,
+    pub superseded: Vec<Record>,
+    pub superseded_by: HashMap<String, String>,
+    pub current_state_view: String,
+}
+
+fn parse_msg_or_body(text: &str) -> Message {
+    if text.trim_start().starts_with('@') {
+        parse(text)
+    } else {
+        parse_body(text)
+    }
+}
+
+/// Materialize K1 active `#fact` register and volatile-tail `[PAIRL Current State]` view.
+pub fn materialize_context_register(text: &str) -> ContextRegisterView {
+    let msg = parse_msg_or_body(text);
+    let facts: Vec<Record> = msg.records.into_iter().filter(|r| r.kind == "fact").collect();
+    let mut superseded_by: HashMap<String, String> = HashMap::new();
+    for f in &facts {
+        if let Some(sup) = &f.sup {
+            superseded_by.insert(
+                sup.to_lowercase(),
+                f.rid.clone().unwrap_or_else(|| "(anonymous)".into()),
+            );
+        }
+    }
+    let mut active = Vec::new();
+    let mut superseded = Vec::new();
+    for f in facts {
+        if f.rid
+            .as_ref()
+            .map(|r| superseded_by.contains_key(&r.to_lowercase()))
+            .unwrap_or(false)
+        {
+            superseded.push(f);
+        } else {
+            active.push(f);
+        }
+    }
+    let current_state_view = if active.is_empty() {
+        String::new()
+    } else {
+        let mut lines = vec!["[PAIRL Current State]".to_string()];
+        for r in &active {
+            lines.push(serialize_record(r));
+        }
+        lines.join("\n")
+    };
+    ContextRegisterView {
+        active,
+        superseded,
+        superseded_by,
+        current_state_view,
+    }
+}
+
+/// Validate K1 Context Register provenance (`@src=`), supersession lineage (`@sup=`),
+/// and byte-grounded fact values (V16).
+pub fn verify_context_register(text: &str, strict: bool) -> ValidationResult {
+    let msg = parse_msg_or_body(text);
+    let mut res = ValidationResult::default();
+    let mut by_rid: HashMap<String, (&Record, usize)> = HashMap::new();
+    for (idx, rec) in msg.records.iter().enumerate() {
+        if let Some(rid) = &rec.rid {
+            by_rid.insert(rid.to_lowercase(), (rec, idx));
+        }
+    }
+
+    let mut sup_of: HashMap<String, String> = HashMap::new();
+
+    for (idx, rec) in msg.records.iter().enumerate() {
+        if let Some(src) = &rec.src {
+            match by_rid.get(&src.to_lowercase()) {
+                None => res
+                    .errors
+                    .push(format!("V16: @src={src} references undeclared @rid: {}", rec.raw)),
+                Some(&(trec, _)) => {
+                    if !matches!(trec.kind.as_str(), "req" | "rpt" | "evid" | "ref") {
+                        res.errors.push(format!(
+                            "V16: @src={src} must point to #req/#rpt/#evid/#ref (got #{}): {}",
+                            trec.kind, rec.raw
+                        ));
+                    } else if matches!(trec.kind.as_str(), "req" | "rpt" | "evid") {
+                        let key = if trec.kind == "evid" { "claim" } else { "content" };
+                        let src_norm = flatten_turn_text(trec.get(key).unwrap_or("")).to_lowercase();
+                        for (k, v) in &rec.kv {
+                            let val_norm = flatten_turn_text(v).to_lowercase();
+                            if !val_norm.is_empty() && !src_norm.contains(&val_norm) {
+                                let m = format!(
+                                    "V16: #{} {k}={v:?} not verbatim in @src={src}: {}",
+                                    rec.kind, rec.raw
+                                );
+                                if strict {
+                                    res.errors.push(m);
+                                } else {
+                                    res.warnings.push(m);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(sup) = &rec.sup {
+            let sup_low = sup.to_lowercase();
+            if rec.rid.as_deref().map(|r| r.to_lowercase()) == Some(sup_low.clone()) {
+                res.errors.push(format!("V16: self-supersession @sup={sup}: {}", rec.raw));
+            } else {
+                match by_rid.get(&sup_low) {
+                    None => res
+                        .errors
+                        .push(format!("V16: @sup={sup} references undeclared @rid: {}", rec.raw)),
+                    Some(&(trec, tidx)) => {
+                        if trec.kind != "fact" {
+                            res.errors.push(format!(
+                                "V16: @sup={sup} must reference a #fact record (got #{}): {}",
+                                trec.kind, rec.raw
+                            ));
+                        } else if tidx >= idx {
+                            res.errors.push(format!(
+                                "V16: @sup={sup} must reference an earlier #fact record: {}",
+                                rec.raw
+                            ));
+                        } else if let Some(rid) = &rec.rid {
+                            sup_of.insert(rid.to_lowercase(), sup_low);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut state: HashMap<String, u8> = HashMap::new();
+    for start in sup_of.keys() {
+        if state.get(start) == Some(&2) {
+            continue;
+        }
+        let mut path: Vec<String> = Vec::new();
+        let mut cur: Option<&str> = Some(start.as_str());
+        while let Some(node) = cur {
+            if !sup_of.contains_key(node) {
+                break;
+            }
+            match state.get(node).copied().unwrap_or(0) {
+                1 => {
+                    res.errors
+                        .push(format!("V16: cycle in @sup supersession chain involving {node}"));
+                    break;
+                }
+                2 => break,
+                _ => {
+                    state.insert(node.to_string(), 1);
+                    path.push(node.to_string());
+                    cur = sup_of.get(node).map(|s| s.as_str());
+                }
+            }
+        }
+        for node in path {
+            state.insert(node, 2);
+        }
+    }
+
     res
 }

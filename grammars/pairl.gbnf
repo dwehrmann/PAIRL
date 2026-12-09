@@ -1,0 +1,60 @@
+# ============================================================================
+# PAIRL v1.6 Core Profile (+ Draft K1 @src/@sup) — GBNF Constrained Decoding
+# Compatible with llama.cpp (--grammar-file), vLLM, and Outlines.
+# ============================================================================
+
+root            ::= body-line ("\n" body-line)* "\n"?
+
+body-line       ::= turn-marker
+                  | history-rec
+                  | fact-rec
+                  | ref-rec
+                  | evid-rec
+                  | state-rec
+                  | intent-rec
+
+# Turn markers (§3.3)
+turn-marker     ::= compact-marker | verbose-marker
+compact-marker  ::= "#" [uas] [0-9]+
+verbose-marker  ::= "#msg " ident " r=" ident " parent=" (ident | "-")
+
+# v1.6 extractive quotes & marked condensates (§3.1)
+history-rec     ::= ("#req " | "#rpt ") "content=" quoted (" mode=cond")? trailing-tags
+
+# Lossless records (§5 + K1 @src/@sup)
+fact-rec        ::= "#fact " kv-list trailing-tags
+ref-rec         ::= "#ref " ref-kv-list trailing-tags
+evid-rec        ::= "#evid claim=" quoted " src=" (ref-val | ident) " conf=" conf-val trailing-tags
+
+# State token (§7.5)
+state-rec       ::= "#s " [^\n]+
+
+# Optional stance intent (§4)
+intent-rec      ::= intent-atom "{" intent-kv-list? "}" trailing-tags
+intent-atom     ::= "req" | "qst" | "ack" | "pln" | "nxt" | "sum" | "upd" | "fin"
+                  | "hld" | "blk" | "ctx" | "fnd" | "evl" | "cmp" | "lst" | "def"
+                  | "jbl" | "wrn" | "cal" | "cnt" | "emf" | "agr" | "dis" | "alt"
+                  | "rpt" | "off" | "inc" | "fog" | "apx" | "thx" | "grt" | "cls"
+                  | "bid" | "ref"
+intent-kv-list  ::= kv-pair ("," kv-pair)*
+
+# Trailing tags in canonical order (@m @rid @src @sup)
+trailing-tags   ::= (" @m=" ident)? (" @rid=" rid-ident)? (" @src=" rid-ident)? (" @sup=" rid-ident)?
+
+# Key-value & primitive tokens
+kv-list         ::= kv-pair (" " kv-pair)*
+kv-pair         ::= key "=" value
+ref-kv-list     ::= ref-kv-pair (" " ref-kv-pair)*
+ref-kv-pair     ::= key "=" ref-val
+value           ::= quoted | atom
+
+ref-val         ::= sloc-ref | full-ref
+sloc-ref        ::= "@" [A-Za-z0-9]+ ("#" ident)?
+full-ref        ::= "ref:" [A-Za-z0-9_-]+ ":" [A-Za-z0-9:._/@#+-]+
+
+conf-val        ::= "0" ("." [0-9]+)? | "1" (".0")?
+quoted          ::= "\"" ([^"\\\n] | "\\\"" | "\\\\")* "\""
+atom            ::= [A-Za-z0-9:._/@+-]+
+key             ::= [a-z][a-z0-9_]*
+ident           ::= [A-Za-z0-9][A-Za-z0-9_-]*
+rid-ident       ::= [a-z0-9]{1,8}

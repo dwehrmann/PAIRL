@@ -36,6 +36,10 @@ pub struct Record {
     pub kv: Vec<(String, String)>,
     pub rid: Option<String>,
     pub m: Option<String>,
+    /// K1 provenance tag (`@src=<rid>`): record RID that grounds this fact.
+    pub src: Option<String>,
+    /// K1 supersession tag (`@sup=<old_rid>`): earlier `#fact` RID superseded by this fact.
+    pub sup: Option<String>,
     pub raw: String,
     pub from_columnar: bool,
     pub role: Option<String>,
@@ -178,11 +182,15 @@ fn parse_kvpairs(s: &str) -> Vec<(String, String)> {
     kv
 }
 
-/// Slice off trailing `@m=`/`@rid=` tags without disturbing the prefix.
-fn strip_trailing_tags(line: &str) -> (String, Option<String>, Option<String>) {
+/// Slice off trailing `@m=`/`@rid=`/`@src=`/`@sup=` tags without disturbing the prefix.
+fn strip_trailing_tags(
+    line: &str,
+) -> (String, Option<String>, Option<String>, Option<String>, Option<String>) {
     let mut s = line.trim_end().to_string();
     let mut m = None;
     let mut rid = None;
+    let mut src = None;
+    let mut sup = None;
     loop {
         let trimmed = s.trim_end();
         if let Some(pos) = trimmed.rfind(char::is_whitespace) {
@@ -197,10 +205,20 @@ fn strip_trailing_tags(line: &str) -> (String, Option<String>, Option<String>) {
                 s = trimmed[..pos].to_string();
                 continue;
             }
+            if let Some(v) = last.strip_prefix("@src=") {
+                src = Some(v.to_string());
+                s = trimmed[..pos].to_string();
+                continue;
+            }
+            if let Some(v) = last.strip_prefix("@sup=") {
+                sup = Some(v.to_string());
+                s = trimmed[..pos].to_string();
+                continue;
+            }
         }
         break;
     }
-    (s.trim_end().to_string(), m, rid)
+    (s.trim_end().to_string(), m, rid, src, sup)
 }
 
 fn columnar_header(line: &str) -> Option<(String, Vec<String>)> {
@@ -274,7 +292,7 @@ fn parse_body_lines(body_part: &str, msg: &mut Message) {
                 {
                     break;
                 }
-                let (body, m, rid) = strip_trailing_tags(row);
+                let (body, m, rid, src, sup) = strip_trailing_tags(row);
                 let cells = split_fields(&body);
                 let mut rec = Record {
                     kind: rtype.clone(),
@@ -283,6 +301,8 @@ fn parse_body_lines(body_part: &str, msg: &mut Message) {
                     raw: lines[i].to_string(),
                     m,
                     rid,
+                    src,
+                    sup,
                     ..Default::default()
                 };
                 for (idx, col) in columns.iter().enumerate() {
@@ -381,7 +401,7 @@ fn parse_record(line: &str) -> Record {
         };
     }
 
-    let (body, m, rid) = strip_trailing_tags(line);
+    let (body, m, rid, src, sup) = strip_trailing_tags(line);
 
     if let Some(rest) = body.strip_prefix('#') {
         let split = rest.find(char::is_whitespace);
@@ -399,6 +419,8 @@ fn parse_record(line: &str) -> Record {
                     arg: (!arg.is_empty()).then(|| arg.to_string()),
                     rid,
                     m,
+                    src,
+                    sup,
                     raw: line.to_string(),
                     ..Default::default()
                 };
@@ -409,6 +431,8 @@ fn parse_record(line: &str) -> Record {
                 kv: parse_kvpairs(kvstr),
                 rid,
                 m,
+                src,
+                sup,
                 raw: line.to_string(),
                 ..Default::default()
             };
@@ -426,6 +450,8 @@ fn parse_record(line: &str) -> Record {
                 kv: params,
                 rid,
                 m,
+                src,
+                sup,
                 raw: line.to_string(),
                 ..Default::default()
             };
@@ -437,6 +463,8 @@ fn parse_record(line: &str) -> Record {
             name: Some(body.clone()),
             rid,
             m,
+            src,
+            sup,
             raw: line.to_string(),
             ..Default::default()
         };
@@ -447,6 +475,8 @@ fn parse_record(line: &str) -> Record {
         raw: line.to_string(),
         rid,
         m,
+        src,
+        sup,
         ..Default::default()
     }
 }
@@ -610,6 +640,14 @@ pub fn serialize_record(r: &Record) -> String {
     if let Some(rid) = &r.rid {
         out.push_str(" @rid=");
         out.push_str(rid);
+    }
+    if let Some(src) = &r.src {
+        out.push_str(" @src=");
+        out.push_str(src);
+    }
+    if let Some(sup) = &r.sup {
+        out.push_str(" @sup=");
+        out.push_str(sup);
     }
     out
 }

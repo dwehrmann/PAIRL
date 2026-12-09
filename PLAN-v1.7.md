@@ -112,6 +112,10 @@ training data can be generated mechanically from existing `.pairl` +
 
 ## 7. Non-goals for v1.7
 
+- **Related drafts:** [K1 Context Register (`@src` / `@sup` / V16)](docs/K1-CONTEXT-REGISTER.md)
+  shares the same mechanical grounding check (V16) on both input state registers
+  and agent-authored v1.7 A2A responses; [PAIRL Core Profile](CORE-PROFILE.md)
+  defines the minimal adoption subset.
 - No change to the input-side encoding contract (§12a/§12b stay as-is).
 - No thinking-token claims: thinking is billed as output and unaffected by
   response format; v1.7 must not market savings against it.

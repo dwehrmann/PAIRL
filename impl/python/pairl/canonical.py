@@ -49,6 +49,10 @@ def serialize_record(r: Record) -> str:
         trail += f" @m={r.m}"
     if r.rid:
         trail += f" @rid={r.rid}"
+    if r.src:
+        trail += f" @src={r.src}"
+    if r.sup:
+        trail += f" @sup={r.sup}"
     return head + trail
 
 

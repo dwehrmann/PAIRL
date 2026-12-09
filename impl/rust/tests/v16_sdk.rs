@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use pairl::{
     append_session_chunk, build_legend_addendum, create_session_state, legend_from_items,
-    reconstruct_from_cut_map, select_constructs, sha256_hex, validate_body, validate_legend,
-    verify_audit_proof, verify_extract_body, verify_prefix_stability, AuditProof,
-    AuditVerifyOptions,
+    materialize_context_register, reconstruct_from_cut_map, select_constructs, sha256_hex,
+    validate_body, validate_legend, verify_audit_proof, verify_context_register,
+    verify_extract_body, verify_prefix_stability, AuditProof, AuditVerifyOptions,
 };
 
 const PAD: &str = " Additionally, there are many further considerations that make this turn comfortably exceed the full-copy threshold for testing purposes, padding padding padding padding padding padding.";
@@ -101,4 +101,36 @@ fn validate_body_and_audit_proof() {
     assert_eq!(res.input_hash_ok, Some(true));
     assert_eq!(res.wire_hash_ok, Some(true));
     assert_eq!(res.cut_map_matches_body, Some(true));
+}
+
+#[test]
+fn k1_context_register_and_v16() {
+    let body = "\
+#u1
+#req content=\"Initial budget is 120000 EUR, deadline 2026-11-15, owner Max.\" @rid=q1
+#fact budget=\"120000 EUR\" @rid=f1 @src=q1
+#fact deadline=2026-11-15 @rid=f2 @src=q1
+#fact owner=Max @rid=f3 @src=q1
+#a2
+#rpt content=\"Revised budget to 145000 EUR and moved deadline to 2026-11-30.\" @rid=q2
+#fact budget=\"145000 EUR\" @rid=f4 @src=q2 @sup=f1
+#fact deadline=2026-11-30 @rid=f5 @src=q2 @sup=f2
+#u3
+#req content=\"Final budget approved at 150000 EUR.\" @rid=q3
+#fact budget=\"150000 EUR\" @rid=f6 @src=q3 @sup=f4";
+
+    let v16 = verify_context_register(body, true);
+    assert!(v16.valid(), "errors={:?}", v16.errors);
+    let view = materialize_context_register(body);
+    let active_rids: Vec<&str> = view.active.iter().filter_map(|r| r.rid.as_deref()).collect();
+    assert_eq!(active_rids, vec!["f3", "f5", "f6"]);
+    assert!(view.current_state_view.contains("150000 EUR"));
+    assert!(!view.current_state_view.contains("120000 EUR"));
+
+    let bad = verify_context_register(
+        "#u1\n#req content=\"Budget is 120000 EUR.\" @rid=q1\n#fact budget=\"999999 EUR\" @rid=f1 @src=q1",
+        true,
+    );
+    assert!(!bad.valid());
+    assert!(bad.errors.iter().any(|e| e.contains("V16") && e.contains("not verbatim")));
 }

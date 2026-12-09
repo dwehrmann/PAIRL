@@ -13,6 +13,10 @@ export interface PairlRecord {
   kv: Record<string, string>;
   rid?: string;
   m?: string;
+  /** K1 provenance tag (`@src=<rid>`): record RID that grounds this fact. */
+  src?: string;
+  /** K1 supersession tag (`@sup=<old_rid>`): earlier #fact RID superseded by this fact. */
+  sup?: string;
   raw: string;
   fromColumnar?: boolean;
   role?: string;

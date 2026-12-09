@@ -1,0 +1,104 @@
+(* ========================================================================== *)
+(* PAIRL v1.6 (+ Draft K1 @src/@sup) Formal Grammar — ISO/IEC 14977 EBNF     *)
+(* Specification: https://github.com/dwehrmann/PAIRL/blob/main/SPEC.md        *)
+(* Core Profile:  https://github.com/dwehrmann/PAIRL/blob/main/CORE-PROFILE.md*)
+(* ========================================================================== *)
+
+message         = header_block , LF , LF , body_block , [ LF ] ;
+
+(* --- Header Block (§2, §9.1 canonical order) ------------------------------ *)
+header_block    = header_line , { LF , header_line } ;
+header_line     = "@" , header_key , SP , header_value ;
+header_key      = "v" | "id" | "mid" | "sid" | "ts"
+                | "root" | "p" | "parent" | "deps"
+                | "budget" | "limit" | "hash"
+                | custom_key ;
+header_value    = non_lf_char , { non_lf_char } ;
+
+(* --- Body Block (§3–§7, Core Profile + Extensions) ------------------------ *)
+body_block      = body_item , { LF , body_item } ;
+body_item       = turn_marker
+                | history_record
+                | lossless_record
+                | columnar_block
+                | intent_record
+                | economic_record
+                | tool_record
+                | state_record
+                | verbatim_block
+                | separator ;
+
+separator       = "---" | "--- recent ---" ;
+
+(* --- Core Profile: Turn Markers (§3.3, V11) ------------------------------- *)
+turn_marker     = compact_marker | verbose_marker ;
+compact_marker  = "#" , ( "u" | "a" | "s" ) , digit , { digit } ;
+verbose_marker  = "#msg" , SP , ident , SP , "r=" , ident , SP , "parent=" , ( ident | "-" ) ;
+
+(* --- Core Profile: Extractive Quotes & Marked Condensates (§3.1, V15) ----- *)
+history_record  = ( "#req" | "#rpt" ) , SP , "content=" , quoted_string
+                , [ SP , "mode=cond" ] , { trailing_tag } ;
+
+(* --- Core Profile: Lossless Records (§5, V2, V3, K1/V16) ------------------ *)
+lossless_record = "#fact" , SP , kv_list , { trailing_tag }
+                | "#ref"  , SP , ref_kv_list , { trailing_tag }
+                | "#evid" , SP , kv_list , { trailing_tag }
+                | "#rule" , SP , kv_list , { trailing_tag } ;
+
+(* --- Extension: Columnar Record Blocks (§3.4, V12) ------------------------ *)
+columnar_block  = "#" , fixed_schema_type , "[" , col_list , "]"
+                , { LF , columnar_row } ;
+fixed_schema_type = "evid" | "rule" | "cost" | "quota" | "call" | "ret" | "think" | "edit" ;
+col_list        = key , { "," , key } ;
+columnar_row    = field , { SP , field } , { trailing_tag } ;
+field           = quoted_string | atom ;
+
+(* --- Extension: Optional Stance Intents (§4, §9.3) ------------------------ *)
+intent_record   = intent_name , [ "{" , [ intent_kv_list ] , "}" ] , { trailing_tag } ;
+intent_name     = core_intent | custom_intent ;
+core_intent     = lower_alnum , lower_alnum , [ lower_alnum ] , [ lower_alnum ] ;
+custom_intent   = lower , { lower_alnum | "_" | "-" }
+                , "." , lower , { lower_alnum | "_" | "-" }
+                , { "." , lower , { lower_alnum | "_" | "-" } } ;
+intent_kv_list  = kv_pair , { "," , kv_pair } ;
+
+(* --- Extension: Economic & Tool Records (§6–§7, V8, V9, V10) -------------- *)
+economic_record = ( "#cost" | "#quota" ) , SP , kv_list , { trailing_tag } ;
+tool_record     = ( "#call" | "#ret" | "#think" | "#edit" ) , SP , kv_list , { trailing_tag } ;
+state_record    = "#s" , SP , non_ws_char , { non_lf_char } ;
+verbatim_block  = ">>>" , LF , { non_lf_char , LF } , "<<<" ;
+
+(* --- Trailing Record Tags (§3.3, §5, K1 Draft) ---------------------------- *)
+trailing_tag    = SP , "@" , ( "m" | "rid" | "src" | "sup" ) , "=" , ident ;
+
+(* --- Key-Value & Value Primitives (§8, §10) ------------------------------- *)
+kv_list         = kv_pair , { SP , kv_pair } ;
+kv_pair         = key , "=" , value ;
+ref_kv_list     = ref_kv_pair , { SP , ref_kv_pair } ;
+ref_kv_pair     = key , "=" , ref_value ;
+value           = quoted_string | atom ;
+
+ref_value       = sloc_ref | full_ref ;
+sloc_ref        = "@" , alnum , { alnum } , [ "#" , ident ] ;
+full_ref        = "ref:" , ns_ident , ":" , non_ws_char , { non_ws_char } ;
+
+quoted_string   = '"' , { escaped_char | plain_qchar } , '"' ;
+escaped_char    = '\"' | '\\' ;
+atom            = atom_char , { atom_char } ;
+key             = lower , { lower | digit | "_" } ;
+custom_key      = lower , { lower | digit | "_" } ;
+ident           = alnum , { alnum | "_" | "-" } ;
+ns_ident        = alnum , { alnum | "_" | "-" } ;
+
+(* --- Character Classes ---------------------------------------------------- *)
+SP              = " " ;
+LF              = ? U+000A ? ;
+lower           = "a".."z" ;
+upper           = "A".."Z" ;
+digit           = "0".."9" ;
+lower_alnum     = lower | digit ;
+alnum           = lower | upper | digit ;
+atom_char       = alnum | ":" | "." | "_" | "/" | "@" | "+" | "-" ;
+plain_qchar     = ? any Unicode scalar except '"' (U+0022), '\' (U+005C), LF ? ;
+non_lf_char     = ? any Unicode scalar except LF (U+000A) ? ;
+non_ws_char     = ? any Unicode scalar except SP, TAB, CR, LF ? ;

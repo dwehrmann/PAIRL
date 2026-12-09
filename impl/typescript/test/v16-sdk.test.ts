@@ -5,6 +5,7 @@ import {
   buildOpaqueLegend,
   createSessionState,
   legendFromItems,
+  materializeContextRegister,
   reconstructFromCutMap,
   renderLegendItems,
   selectConstructs,
@@ -12,6 +13,7 @@ import {
   validateBody,
   validateLegend,
   verifyAuditProof,
+  verifyContextRegister,
   verifyExtractBody,
   verifyPrefixStability,
 } from "../src/index.js";
@@ -166,5 +168,57 @@ describe("pairl.audit.v1 offline verifier", () => {
     const tampered = verifyAuditProof(proof, { inputBody: inputBody + "x" });
     expect(tampered.valid).toBe(false);
     expect(tampered.checks.inputHash).toBe(false);
+  });
+});
+
+describe("K1 Context Register (@src / @sup / V16) — R5 revision chains", () => {
+  const revisionBody = [
+    "#u1",
+    '#req content="Initial budget is 120000 EUR, deadline 2026-11-15, owner Max." @rid=q1',
+    '#fact budget="120000 EUR" @rid=f1 @src=q1',
+    "#fact deadline=2026-11-15 @rid=f2 @src=q1",
+    "#fact owner=Max @rid=f3 @src=q1",
+    "#a2",
+    '#rpt content="Revised budget to 145000 EUR and moved deadline to 2026-11-30." @rid=q2',
+    '#fact budget="145000 EUR" @rid=f4 @src=q2 @sup=f1',
+    "#fact deadline=2026-11-30 @rid=f5 @src=q2 @sup=f2",
+    "#u3",
+    '#req content="Final budget approved at 150000 EUR." @rid=q3',
+    '#fact budget="150000 EUR" @rid=f6 @src=q3 @sup=f4',
+  ].join("\n");
+
+  it("materializes only active (non-superseded) facts for the volatile tail while passing V16 strict", () => {
+    const v16 = verifyContextRegister(revisionBody, true);
+    expect(v16.valid, `errors=${JSON.stringify(v16.errors)}`).toBe(true);
+
+    const view = materializeContextRegister(revisionBody);
+    expect(view.active.map((r) => r.rid)).toEqual(["f3", "f5", "f6"]);
+    expect(view.superseded.map((r) => r.rid)).toEqual(["f1", "f2", "f4"]);
+    expect(view.currentStateView).toContain("[PAIRL Current State]");
+    expect(view.currentStateView).toContain('budget="150000 EUR"');
+    expect(view.currentStateView).toContain("deadline=2026-11-30");
+    expect(view.currentStateView).toContain("owner=Max");
+    expect(view.currentStateView).not.toContain("120000 EUR");
+    expect(view.currentStateView).not.toContain("145000 EUR");
+  });
+
+  it("flags ungrounded fact values, dangling @src, and self-supersession under V16", () => {
+    const hallucinated = [
+      "#u1",
+      '#req content="Budget is 120000 EUR." @rid=q1',
+      '#fact budget="999999 EUR" @rid=f1 @src=q1',
+    ].join("\n");
+    const r1 = verifyContextRegister(hallucinated, true);
+    expect(r1.valid).toBe(false);
+    expect(r1.errors.some((e) => e.includes("V16") && e.includes("not verbatim"))).toBe(true);
+
+    const badRefs = [
+      "#u1",
+      '#fact a=1 @rid=f1 @src=q99 @sup=f1',
+    ].join("\n");
+    const r2 = verifyContextRegister(badRefs, true);
+    expect(r2.valid).toBe(false);
+    expect(r2.errors.some((e) => e.includes("@src=q99"))).toBe(true);
+    expect(r2.errors.some((e) => e.includes("self-supersession"))).toBe(true);
   });
 });

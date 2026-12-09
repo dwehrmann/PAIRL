@@ -2,6 +2,11 @@
 
 from .audit import AuditVerifyResult, sha256_hex, verify_audit_proof
 from .canonical import canonicalize, compute_hash, hash_ref, serialize_record
+from .context_register import (
+    ContextRegisterView,
+    materialize_context_register,
+    verify_context_register,
+)
 from .core import (
     SPEC_VERSION,
     ColumnarBlock,
@@ -87,4 +92,7 @@ __all__ = [
     "AuditVerifyResult",
     "sha256_hex",
     "verify_audit_proof",
+    "ContextRegisterView",
+    "materialize_context_register",
+    "verify_context_register",
 ]
