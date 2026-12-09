@@ -1,0 +1,24 @@
+{
+  "jsonrpc": "2.0",
+  "id": "mcp-pairl-demo-1",
+  "result": {
+    "contents": [
+      {
+        "uri": "pairl://sessions/01JH0Q6Z7F8K4Q2S1R6E2E9A3B/context",
+        "mimeType": "application/vnd.pairl+utf8",
+        "text": "#msg m1 r=alice parent=-\n#req content=\"Contract PO-88412 initial budget is 120,000 EUR, cutover 2026-11-15.\" @rid=q1\n#fact contract=PO-88412 @rid=f1 @src=q1\n#fact budget=\"120,000 EUR\" @rid=f2 @src=q1\n#msg m2 r=carol parent=m1\n#rpt content=\"Budget revised to 150,000 EUR, residency Frankfurt under DSGVO Art. 28.\" @rid=q2\n#fact budget=\"150,000 EUR\" @rid=f3 @src=q2 @sup=f2\n#fact residency=\"Frankfurt under DSGVO Art. 28\" @rid=f4 @src=q2",
+        "_meta": {
+          "pairl.spec": "1.6",
+          "pairl.profile": "core",
+          "pairl.legend": "[PAIRL v1.6] Compressed conversation history. Turn markers (#u1/#a2/#s3 or #msg id r=<speaker>) name the speaker. #fact/#ref/#evid values are EXACT — don't paraphrase or invent. atom{params} = tone/structure only. Codes used here:\nreq/rpt=#req(user)/#rpt(assistant) carry QUOTED source-turn text (\"[...]\"=omitted text; mode=cond=encoder summary)",
+          "pairl.audit": {
+            "schema": "pairl.audit.v1",
+            "request_id": "mcp_demo_req_01",
+            "v15_verified": true,
+            "v16_verified": true
+          }
+        }
+      }
+    ]
+  }
+}

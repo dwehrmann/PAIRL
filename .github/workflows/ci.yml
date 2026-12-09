@@ -39,6 +39,10 @@ jobs:
           for f in examples/*.pairl; do
             PYTHONPATH=impl/python python -m pairl validate --strict "$f"
           done
+      - name: Run 5-minute offline repro and multi-agent adapter self-test
+        run: |
+          python scripts/repro_5min.py
+          python integrations/multi_agent_adapter.py
 
   typescript:
     name: TypeScript tests

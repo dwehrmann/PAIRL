@@ -1,6 +1,6 @@
 # PAIRL — Protocol for Agent Intermediate Representation (Lite)
 
-**Version 1.6** | [Specification](SPEC.md) | [Core Profile](CORE-PROFILE.md) | [Grammars (EBNF/GBNF)](grammars/) | [Examples](examples/) | [Contributing](CONTRIBUTING.md) | [Website](https://pairl.dev)
+**Version 1.6** | [Specification](SPEC.md) | [Core Profile](CORE-PROFILE.md) | [Grammars (EBNF/GBNF)](grammars/) | [Integrations](integrations/) | [5-Min Repro](scripts/repro_5min.py) | [Examples](examples/) | [Contributing](CONTRIBUTING.md) | [Website](https://pairl.dev)
 
 [![PyPI](https://img.shields.io/pypi/v/pairl.svg)](https://pypi.org/project/pairl/)
 [![npm](https://img.shields.io/npm/v/pairl.svg)](https://www.npmjs.com/package/pairl)

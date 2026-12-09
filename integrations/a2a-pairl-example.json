@@ -1,0 +1,32 @@
+{
+  "jsonrpc": "2.0",
+  "id": "a2a-pairl-task-1",
+  "result": {
+    "id": "task_01JH0Q6Z7F8K4Q2S1R6E2E9A3B",
+    "status": {
+      "state": "completed",
+      "timestamp": "2026-12-09T01:30:00.000Z"
+    },
+    "artifacts": [
+      {
+        "name": "migration-handoff.pairl",
+        "description": "Verified PAIRL Core Profile + K1 Context Register handoff between Planner, Compliance, and SRE agents",
+        "parts": [
+          {
+            "type": "file",
+            "file": {
+              "name": "migration-handoff.pairl",
+              "mimeType": "application/vnd.pairl+utf8"
+            },
+            "text": "#msg m1 r=planner parent=-\n#req content=\"Upgrade PostgreSQL to PG 16.4 under contract PO-88412.\" @rid=q1\n#fact db_target=\"PG 16.4\" @rid=f1 @src=q1\n#fact contract=PO-88412 @rid=f2 @src=q1\n#msg m2 r=compliance parent=m1\n#rpt content=\"Approved budget 150,000 EUR; EU data must stay in Frankfurt (DSGVO Art. 28).\" @rid=q2\n#fact budget=\"150,000 EUR\" @rid=f3 @src=q2\n#fact residency=\"Frankfurt\" @rid=f4 @src=q2\n#msg m3 r=sre parent=m2\n#rpt content=\"Cutover scheduled 2026-11-30 at 02:00 UTC with blue/green switchover.\" @rid=q3\n#fact cutover_date=2026-11-30 @rid=f5 @src=q3"
+          }
+        ],
+        "metadata": {
+          "pairl.spec": "1.6",
+          "pairl.profile": "core+k1",
+          "pairl.verification": ["V1-V12", "V13-V14", "V15", "V16"]
+        }
+      }
+    ]
+  }
+}
