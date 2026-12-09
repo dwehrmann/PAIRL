@@ -20,6 +20,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.3] - 2026-12-09
+
+### Fixed
+- **Canonicalization parity (§9.1, §9.3):** aligned header canonical order (`@root` before `@p`/`@parent`) and §9.3 intent parameter sorting (`t,s,l,m,a,u,fmt` + remaining keys alphabetically) across Python, TypeScript, and Rust.
+- **Validation parity (V1–V12):** added V3 header ref checks (`@p`/`@root`/`@parent`), V5 `@hash` SHA-256 verification, V7 single-message circular self-reference detection, V10 `#s` state-token validation, and V11 `#msg parent=` cycle detection across all three implementations.
+- Replaced placeholder `@hash` in `examples/05-complex-report.pairl` with its canonical SHA-256 digest.
+
+### Added
+- **Rust std-only canonicalizer & FIPS 180-4 SHA-256** (`serialize_record`, `canonicalize`, `compute_hash`, `hash_ref`), enabling full conformance hash verification across all three languages (`impl/conformance/cases.txt` expanded from 18 to 27 vectors).
+- **First-class v1.6 SDK APIs (TypeScript, Python, Rust, zero external deps):**
+  - V15 extractive-quote verifier + content-free `cutMap` (`verifyExtractBody`, `reconstructFromCutMap`)
+  - §12a grow-only per-body legend builder, post-body addendum, and V13/V14 validator (`selectConstructs`, `buildOpaqueLegend`, `legendFromItems`, `renderLegendItems`, `buildLegendAddendum`, `validateLegend`)
+  - §12b append-only session maintenance (`createSessionState`, `appendSessionChunk`, `verifyPrefixStability`)
+  - Body-only parser/validator (`parseBody`, `validateBody`) supporting `>>> ... <<<` verbatim blocks
+  - Offline `pairl.audit.v1` proof verifier (`sha256Hex`, `verifyAuditProof`) and `pairl verify-audit` / `pairl state` CLIs (Python & TypeScript)
+  - Experimental K1 Context Register (`@src`/`@sup`, `materializeContextRegister`, V16 `verifyContextRegister`) — draft pre-v1.7
+- **Adoption & Ecosystem:** `CORE-PROFILE.md`, official EBNF & GBNF grammars (`grammars/pairl.ebnf`, `grammars/pairl.gbnf`), 5-minute offline repro (`scripts/repro_5min.py`), and thin LangGraph/AutoGen/CrewAI/MCP/A2A reference integrations (`integrations/`).
+
+---
+
 ## [1.6.1] - 2026-07-13
 
 ### Changed
