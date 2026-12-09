@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from .canonical import hash_ref
-from .core import COLUMNAR_FORBIDDEN, Message, split_fields
+from .core import COLUMNAR_FORBIDDEN, Message, parse_body, split_fields
 
 _REF = re.compile(r"^ref:[A-Za-z0-9_-]+:[^\s]+$")
 _SLOC = re.compile(r"^@[A-Za-z0-9]{1,8}(?:#[A-Za-z0-9_-]{1,8})?$")
@@ -283,3 +283,51 @@ def _v12_columnar(msg: Message, res: Result) -> None:
 
 def _emit(res: Result, as_error: bool, msg: str) -> None:
     (res.errors if as_error else res.warnings).append(msg)
+
+
+def validate_body(
+    body: str,
+    *,
+    strict: bool = True,
+    enforce_v1: bool = False,
+    reject_unknown: bool = True,
+) -> Result:
+    """Validate a body-only PAIRL payload (without @v/@id/@ts headers)."""
+    if not body.strip():
+        return Result(errors=["empty body"])
+    msg = parse_body(body)
+    synthetic = Message(
+        headers={"v": "1", "id": "body", "ts": "1970-01-01T00:00:00Z"},
+        records=msg.records,
+        blocks=msg.blocks,
+        errors=list(msg.errors),
+    )
+    res = validate(synthetic, strict=strict)
+    if enforce_v1:
+        for r in msg.records:
+            if r.kind != "intent":
+                continue
+            for k, v in r.kv.items():
+                if re.search(r"https?://", v):
+                    err = f"V1: intent param '{k}' has a URL (move to #ref): {v}"
+                    if err not in res.errors:
+                        res.errors.append(err)
+                elif re.search(r"[a-fA-F0-9]{12,}", v):
+                    err = f"V1: intent param '{k}' looks like a hash (move to #ref): {v}"
+                    if err not in res.errors:
+                        res.errors.append(err)
+                elif k not in _NUMERIC_INTENT_KEYS and re.search(r"\d", v):
+                    err = f"V1: intent param '{k}' has a number (consider #fact): {k}={v}"
+                    if err not in res.errors:
+                        res.errors.append(err)
+    for r in msg.records:
+        if r.kind in ("ref", "marker", "intent"):
+            continue
+        for v in r.kv.values():
+            if v.startswith("ref:") and not is_valid_ref(v):
+                res.errors.append(f"V3: invalid ref format: {v}")
+    if reject_unknown:
+        for r in msg.records:
+            if r.kind == "unknown":
+                res.errors.append(f'unknown record type: "{r.raw[:60]}"')
+    return res

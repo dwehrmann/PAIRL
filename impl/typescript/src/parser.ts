@@ -76,6 +76,57 @@ function stripTrailingTags(line: string): { body: string; m?: string; rid?: stri
   return { body: cur.replace(/\s+$/, ""), m, rid };
 }
 
+function parseBodyLines(bodyPart: string, msg: Message): void {
+  const lines = bodyPart.split("\n").map((l) => l.replace(/\s+$/, ""));
+  let i = 0;
+  let inVerbatimBlock = false;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (line === ">>>") { inVerbatimBlock = true; i++; continue; }
+    if (line === "<<<") { inVerbatimBlock = false; i++; continue; }
+    if (inVerbatimBlock) { i++; continue; }
+    if (!line || line === "---" || line === "--- recent ---") { i++; continue; }
+
+    const hm = COL_HEADER.exec(line);
+    if (hm) {
+      const rtype = hm[1];
+      const columns = hm[2].split(",").map((c) => c.trim());
+      const rows: Field[][] = [];
+      const block: ColumnarBlock = { rtype, columns, rows, rawHeader: line };
+      i++;
+      while (i < lines.length) {
+        const row = lines[i].trim();
+        if (!row || row.startsWith("#") || row === "---" || row === "--- recent ---" || row === ">>>" || row === "<<<") break;
+        const { body, m, rid } = stripTrailingTags(row);
+        const cells = splitFields(body);
+        rows.push(cells);
+        const rec: PairlRecord = { kind: rtype, name: rtype, kv: {}, raw: lines[i], fromColumnar: true, m, rid };
+        columns.forEach((col, idx) => { if (idx < cells.length) rec.kv[col] = cells[idx].value; });
+        msg.records.push(rec);
+        i++;
+      }
+      msg.blocks.push(block);
+      continue;
+    }
+
+    if (line.startsWith("#msg") && !MSG_MARKER.test(line)) {
+      msg.errors.push(`V11: malformed #msg (need "#msg <id> r=<role> parent=<id|->"): ${line}`);
+      i++;
+      continue;
+    }
+
+    msg.records.push(parseRecord(line));
+    i++;
+  }
+}
+
+/** Parse a body-only PAIRL payload (without `@v`/`@id`/`@ts` message headers). */
+export function parseBody(bodyText: string): Message {
+  const msg: Message = { headers: {}, records: [], blocks: [], errors: [] };
+  parseBodyLines(bodyText, msg);
+  return msg;
+}
+
 export function parse(text: string): Message {
   const msg: Message = { headers: {}, records: [], blocks: [], errors: [] };
   const parts = text.replace(/^\n+|\n+$/g, "").split(/\n\n/);
@@ -99,38 +150,7 @@ export function parse(text: string): Message {
     else msg.errors.push(`malformed header: ${line}`);
   }
 
-  const lines = bodyPart.split("\n").map((l) => l.replace(/\s+$/, ""));
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i].trim();
-    if (!line || line === "---") { i++; continue; }
-
-    const hm = COL_HEADER.exec(line);
-    if (hm) {
-      const rtype = hm[1];
-      const columns = hm[2].split(",").map((c) => c.trim());
-      const rows: Field[][] = [];
-      const block: ColumnarBlock = { rtype, columns, rows, rawHeader: line };
-      i++;
-      while (i < lines.length) {
-        const row = lines[i].trim();
-        if (!row || row.startsWith("#") || row === "---") break;
-        const { body, m, rid } = stripTrailingTags(row);
-        const cells = splitFields(body);
-        rows.push(cells);
-        const rec: PairlRecord = { kind: rtype, name: rtype, kv: {}, raw: lines[i], fromColumnar: true, m, rid };
-        columns.forEach((col, idx) => { if (idx < cells.length) rec.kv[col] = cells[idx].value; });
-        msg.records.push(rec);
-        i++;
-      }
-      msg.blocks.push(block);
-      continue;
-    }
-
-    msg.records.push(parseRecord(line));
-    i++;
-  }
-
+  parseBodyLines(bodyPart, msg);
   return msg;
 }
 

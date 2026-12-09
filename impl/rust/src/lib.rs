@@ -6,6 +6,9 @@
 
 use std::collections::HashMap;
 
+pub mod v16;
+pub use v16::*;
+
 pub const SPEC_VERSION: &str = "1.6";
 
 const COLUMNAR_FORBIDDEN: [&str; 2] = ["fact", "ref"];
@@ -233,6 +236,79 @@ fn is_compact_marker(line: &str) -> Option<(char, String)> {
     Some((role, num.to_string()))
 }
 
+fn parse_body_lines(body_part: &str, msg: &mut Message) {
+    let lines: Vec<&str> = body_part.lines().collect();
+    let mut i = 0;
+    let mut in_verbatim = false;
+    while i < lines.len() {
+        let line = lines[i].trim();
+        if line == ">>>" {
+            in_verbatim = true;
+            i += 1;
+            continue;
+        }
+        if line == "<<<" {
+            in_verbatim = false;
+            i += 1;
+            continue;
+        }
+        if in_verbatim || line.is_empty() || line == "---" || line == "--- recent ---" {
+            i += 1;
+            continue;
+        }
+        if let Some((rtype, columns)) = columnar_header(line) {
+            let mut block = ColumnarBlock {
+                rtype: rtype.clone(),
+                columns: columns.clone(),
+                rows: Vec::new(),
+            };
+            i += 1;
+            while i < lines.len() {
+                let row = lines[i].trim();
+                if row.is_empty()
+                    || row.starts_with('#')
+                    || row == "---"
+                    || row == "--- recent ---"
+                    || row == ">>>"
+                    || row == "<<<"
+                {
+                    break;
+                }
+                let (body, m, rid) = strip_trailing_tags(row);
+                let cells = split_fields(&body);
+                let mut rec = Record {
+                    kind: rtype.clone(),
+                    name: Some(rtype.clone()),
+                    from_columnar: true,
+                    raw: lines[i].to_string(),
+                    m,
+                    rid,
+                    ..Default::default()
+                };
+                for (idx, col) in columns.iter().enumerate() {
+                    if let Some((val, _)) = cells.get(idx) {
+                        rec.kv.push((col.clone(), val.clone()));
+                    }
+                }
+                block.rows.push(cells);
+                msg.records.push(rec);
+                i += 1;
+            }
+            msg.blocks.push(block);
+            continue;
+        }
+        msg.records.push(parse_record(line));
+        i += 1;
+    }
+}
+
+/// Parse a body-only PAIRL payload (without `@v`/`@id`/`@ts` message headers).
+pub fn parse_body(body_text: &str) -> Message {
+    let mut msg = Message::default();
+    parse_body_lines(body_text, &mut msg);
+    msg
+}
+
 /// Parse a PAIRL message into a `Message` AST.
 pub fn parse(text: &str) -> Message {
     let mut msg = Message::default();
@@ -269,53 +345,7 @@ pub fn parse(text: &str) -> Message {
         }
     }
 
-    let lines: Vec<&str> = body_part.lines().collect();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i].trim();
-        if line.is_empty() || line == "---" {
-            i += 1;
-            continue;
-        }
-        if let Some((rtype, columns)) = columnar_header(line) {
-            let mut block = ColumnarBlock {
-                rtype: rtype.clone(),
-                columns: columns.clone(),
-                rows: Vec::new(),
-            };
-            i += 1;
-            while i < lines.len() {
-                let row = lines[i].trim();
-                if row.is_empty() || row.starts_with('#') || row == "---" {
-                    break;
-                }
-                let (body, m, rid) = strip_trailing_tags(row);
-                let cells = split_fields(&body);
-                let mut rec = Record {
-                    kind: rtype.clone(),
-                    name: Some(rtype.clone()),
-                    from_columnar: true,
-                    raw: lines[i].to_string(),
-                    m,
-                    rid,
-                    ..Default::default()
-                };
-                for (idx, col) in columns.iter().enumerate() {
-                    if let Some((val, _)) = cells.get(idx) {
-                        rec.kv.push((col.clone(), val.clone()));
-                    }
-                }
-                block.rows.push(cells);
-                msg.records.push(rec);
-                i += 1;
-            }
-            msg.blocks.push(block);
-            continue;
-        }
-        msg.records.push(parse_record(line));
-        i += 1;
-    }
-
+    parse_body_lines(body_part, &mut msg);
     msg
 }
 
@@ -616,7 +646,8 @@ pub fn canonicalize(msg: &Message, for_hash: bool) -> String {
     out
 }
 
-fn sha256_hex(data: &[u8]) -> String {
+/// Compute the lowercase hex SHA-256 digest of arbitrary bytes (FIPS 180-4, std only).
+pub fn sha256_hex(data: &[u8]) -> String {
     let mut h: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
@@ -1027,4 +1058,57 @@ pub fn validate(msg: &Message, strict: bool) -> ValidationResult {
     }
 
     r
+}
+
+/// Validate a body-only PAIRL string (without `@v`/`@id`/`@ts` message headers).
+pub fn validate_body(body: &str, strict: bool, enforce_v1: bool) -> ValidationResult {
+    if body.trim().is_empty() {
+        return ValidationResult {
+            errors: vec!["empty body".into()],
+            warnings: Vec::new(),
+        };
+    }
+    let msg = parse_body(body);
+    let synthetic = Message {
+        headers: vec![
+            ("v".into(), "1".into()),
+            ("id".into(), "body".into()),
+            ("ts".into(), "1970-01-01T00:00:00Z".into()),
+        ],
+        records: msg.records.clone(),
+        blocks: msg.blocks.clone(),
+        errors: msg.errors.clone(),
+    };
+    let mut res = validate(&synthetic, strict);
+    if enforce_v1 {
+        for rec in &msg.records {
+            if rec.kind != "intent" {
+                continue;
+            }
+            for (k, v) in &rec.kv {
+                if v.contains("http://") || v.contains("https://") {
+                    let err = format!("V1: intent param '{k}' has a URL (move to #ref): {v}");
+                    if !res.errors.contains(&err) {
+                        res.errors.push(err);
+                    }
+                } else if contains_hex_run(v, 12) {
+                    let err = format!("V1: intent param '{k}' looks like a hash (move to #ref): {v}");
+                    if !res.errors.contains(&err) {
+                        res.errors.push(err);
+                    }
+                } else if k != "l" && k != "m" && v.chars().any(|c| c.is_ascii_digit()) {
+                    let err = format!("V1: intent param '{k}' has a number (consider #fact): {k}={v}");
+                    if !res.errors.contains(&err) {
+                        res.errors.push(err);
+                    }
+                }
+            }
+        }
+    }
+    for rec in &msg.records {
+        if rec.kind == "unknown" {
+            res.errors.push(format!("unknown record type: {}", rec.raw));
+        }
+    }
+    res
 }

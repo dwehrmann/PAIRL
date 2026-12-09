@@ -2,6 +2,7 @@
 
 import { hashRef } from "./canonical.js";
 import { COLUMNAR_FORBIDDEN, type Message, type PairlRecord } from "./model.js";
+import { parseBody } from "./parser.js";
 
 const REF = /^ref:[A-Za-z0-9_-]+:[^\s]+$/;
 const SLOC = /^@[A-Za-z0-9]{1,8}(?:#[A-Za-z0-9_-]{1,8})?$/;
@@ -14,6 +15,14 @@ export interface Result {
   valid: boolean;
   errors: string[];
   warnings: string[];
+}
+
+export interface ValidateBodyOptions {
+  strict?: boolean;
+  /** Enforce V1 (no digits/URLs in non-standard intent params) even without `#rule no_new_facts=true`. */
+  enforceV1?: boolean;
+  /** Reject unrecognized non-empty record lines (default: true). */
+  rejectUnknown?: boolean;
 }
 
 export function isValidRef(v: string): boolean {
@@ -134,17 +143,21 @@ export function validate(msg: Message, strict = false): Result {
   // V9 — tool chain integrity
   const callRids = new Set(msg.records.filter((r) => r.kind === "call" && r.rid).map((r) => r.rid!.toLowerCase()));
   for (const r of msg.records) {
-    if (r.kind === "call" && !("tool" in r.kv)) errors.push(`V9: #call missing 'tool': ${r.raw}`);
+    if (r.kind === "call" && !("tool" in r.kv)) errors.push(`V9: #call missing required tool=: ${r.raw}`);
     else if (r.kind === "ret") {
       if (!("call" in r.kv)) errors.push(`V9: #ret missing 'call': ${r.raw}`);
-      else if (!callRids.has(r.kv.call.toLowerCase())) emit(strict, `V9: #ret references unknown call '${r.kv.call}': ${r.raw}`);
+      else if (!callRids.has(r.kv.call.toLowerCase())) emit(strict, `V9: orphaned #ret references unknown call '${r.kv.call}': ${r.raw}`);
       if (!("status" in r.kv)) errors.push(`V9: #ret missing 'status': ${r.raw}`);
-      else if (r.kv.status !== "ok" && r.kv.status !== "err") errors.push(`V9: #ret status must be ok|err: ${r.raw}`);
-    } else if (r.kind === "think" && !("summary" in r.kv)) errors.push(`V9: #think missing 'summary': ${r.raw}`);
+      else if (r.kv.status !== "ok" && r.kv.status !== "err") errors.push(`V9: #ret has invalid status (must be ok|err): ${r.raw}`);
+    } else if (r.kind === "think" && !("summary" in r.kv)) errors.push(`V9: #think missing required summary=: ${r.raw}`);
     else if (r.kind === "edit") {
-      if (!("file" in r.kv)) errors.push(`V9: #edit missing 'file': ${r.raw}`);
+      if (!("file" in r.kv)) errors.push(`V9: #edit missing required file=: ${r.raw}`);
       const ch = r.kv.changes;
       if (!ch || !/^\d+$/.test(ch) || Number(ch) < 1) errors.push(`V9: #edit 'changes' must be a positive integer: ${r.raw}`);
+      if ("total" in r.kv) {
+        const tot = r.kv.total;
+        if (!tot || !/^\d+$/.test(tot) || Number(tot) < 1) errors.push(`V9: #edit 'total' must be a positive integer: ${r.raw}`);
+      }
     }
   }
 
@@ -208,4 +221,60 @@ export function validate(msg: Message, strict = false): Result {
   }
 
   return { valid: errors.length === 0, errors, warnings };
+}
+
+/**
+ * Validate a body-only PAIRL string (as emitted by an encoder, without `@v`/`@id`/`@ts`
+ * message headers). Enforces body-level rules V1, V2, V3, V6, V9, V10, V11, V12.
+ */
+export function validateBody(body: string, options: ValidateBodyOptions = {}): Result {
+  if (!body.trim()) {
+    return { valid: false, errors: ["empty body"], warnings: [] };
+  }
+  const strict = options.strict ?? true;
+  const rejectUnknown = options.rejectUnknown ?? true;
+  const msg = parseBody(body);
+  // Synthesize minimal headers so validate() checks all body-level rules without header errors.
+  const synthetic: Message = {
+    headers: { v: "1", id: "body", ts: "1970-01-01T00:00:00Z" },
+    records: msg.records,
+    blocks: msg.blocks,
+    errors: [...msg.errors],
+  };
+  const res = validate(synthetic, strict);
+  if (options.enforceV1) {
+    for (const r of msg.records) {
+      if (r.kind !== "intent") continue;
+      for (const [k, v] of Object.entries(r.kv)) {
+        if (/https?:\/\//.test(v)) {
+          const msgErr = `V1: intent param '${k}' has a URL (move to #ref): ${v}`;
+          if (!res.errors.includes(msgErr)) res.errors.push(msgErr);
+        } else if (/[a-fA-F0-9]{12,}/.test(v)) {
+          const msgErr = `V1: intent param '${k}' looks like a hash (move to #ref): ${v}`;
+          if (!res.errors.includes(msgErr)) res.errors.push(msgErr);
+        } else if (!NUMERIC_INTENT_KEYS.has(k) && /\d/.test(v)) {
+          const msgErr = `V1: intent param '${k}' has a number (consider #fact): ${k}=${v}`;
+          if (!res.errors.includes(msgErr)) res.errors.push(msgErr);
+        }
+      }
+    }
+  }
+  // V3 for ref:-prefixed values inside lossless records beyond #ref
+  for (const r of msg.records) {
+    if (r.kind === "ref" || r.kind === "marker" || r.kind === "intent") continue;
+    for (const v of Object.values(r.kv)) {
+      if (v.startsWith("ref:") && !isValidRef(v)) {
+        res.errors.push(`V3: invalid ref format: ${v}`);
+      }
+    }
+  }
+  if (rejectUnknown) {
+    for (const r of msg.records) {
+      if (r.kind === "unknown") {
+        res.errors.push(`unknown record type: "${r.raw.slice(0, 60)}"`);
+      }
+    }
+  }
+  res.valid = res.errors.length === 0;
+  return res;
 }

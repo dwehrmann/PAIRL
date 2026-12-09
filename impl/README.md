@@ -7,15 +7,18 @@ enforce the same validation rules (V1–V12). They agree on all files in
 [`../examples`](../examples).
 
 v1.6 adds no grammar (extractive/condensate carriage lives inside quoted
-strings and ordinary kvpairs), so the v1.5.2 parsers handle v1.6 bodies
-unchanged; the new rules V13–V15 are delivery-/encoder-side and out of parser
-scope.
+strings and ordinary kvpairs), so the core parsers handle v1.6 bodies
+unchanged. All three SDKs also ship first-class v1.6 delivery, encoder, and
+audit helpers: V15 extractive-quote verification (+ content-free `cutMap`),
+§12a per-body legend builder & V13/V14 validator, §12b append-only session
+maintenance, body-only validation (`validateBody`), and offline `pairl.audit.v1`
+proof verification.
 
 | Dir | Language | Scope | Tests |
 |-----|----------|-------|-------|
-| [`python/`](python) | Python ≥3.10 (stdlib) | parser · validator (V1–V12) · canonicalize+SHA-256 · NL renderer · CLI | `python -m unittest` (48) |
-| [`typescript/`](typescript) | TypeScript / Node ≥18 (ESM) | parse · serialize · validate (V1–V12) · canonicalize+SHA-256 · render · encode/decode | `vitest` (48) |
-| [`rust/`](rust) | Rust 2021 (stdlib only) | parser · validator (V1–V12) · canonicalize+SHA-256 · CLI | `cargo test` (18) |
+| [`python/`](python) | Python ≥3.10 (stdlib) | parser · validator (V1–V15) · canonicalize+SHA-256 · V15/§12a/§12b/audit · renderer · CLI | `python -m unittest` (53) |
+| [`typescript/`](typescript) | TypeScript / Node ≥18 (ESM) | parse · serialize · validate (V1–V15) · canonicalize+SHA-256 · V15/§12a/§12b/audit · render · encode/decode | `vitest` (56) |
+| [`rust/`](rust) | Rust 2021 (stdlib only) | parser · validator (V1–V15) · canonicalize+SHA-256 · V15/§12a/§12b/audit · CLI | `cargo test` (21) |
 
 Each test count includes the shared [`conformance/`](conformance) corpus that all
 three run (27 vectors), so the implementations are verified to agree on validity,

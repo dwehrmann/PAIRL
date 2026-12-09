@@ -153,6 +153,65 @@ def _strip_trailing_tags(line: str) -> tuple[str, Optional[str], Optional[str]]:
     return line.rstrip(), m_val, rid_val
 
 
+def _parse_body_lines(body_part: str, msg: Message) -> None:
+    lines = [ln.rstrip() for ln in body_part.split("\n")]
+    i = 0
+    in_verbatim = False
+    while i < len(lines):
+        line = lines[i].strip()
+        if line == ">>>":
+            in_verbatim = True
+            i += 1
+            continue
+        if line == "<<<":
+            in_verbatim = False
+            i += 1
+            continue
+        if in_verbatim:
+            i += 1
+            continue
+        if not line or line == "---" or line == "--- recent ---":
+            i += 1
+            continue
+
+        hm = _COL_HEADER.match(line)
+        if hm:
+            rtype = hm.group(1)
+            cols = [c.strip() for c in hm.group(2).split(",")]
+            rows: list[list[tuple[str, bool]]] = []
+            i += 1
+            while i < len(lines):
+                row = lines[i].strip()
+                if not row or row.startswith("#") or row in ("---", "--- recent ---", ">>>", "<<<"):
+                    break
+                fields, mval, ridval = _strip_trailing_tags(row)
+                cells = split_fields(fields)
+                rows.append(cells)
+                rec = Record(kind=rtype, name=rtype, from_columnar=True, raw=lines[i],
+                             rid=ridval, m=mval)
+                for col, (val, _q) in zip(cols, cells):
+                    rec.kv[col] = val
+                msg.records.append(rec)
+                i += 1
+            msg.blocks.append(ColumnarBlock(rtype=rtype, columns=cols, rows=rows, raw_header=line))
+            continue
+
+        if line.startswith("#msg") and not _MSG_MARKER.match(line):
+            msg.errors.append(f'V11: malformed #msg (need "#msg <id> r=<role> parent=<id|->"): {line}')
+            i += 1
+            continue
+
+        msg.records.append(_parse_record(line))
+        i += 1
+
+
+def parse_body(body_text: str) -> Message:
+    """Parse a body-only PAIRL payload (without @v/@id/@ts message headers)."""
+    msg = Message()
+    _parse_body_lines(body_text, msg)
+    return msg
+
+
 def parse(text: str) -> Message:
     msg = Message()
     parts = text.strip("\n").split("\n\n", 1)
@@ -183,39 +242,7 @@ def parse(text: str) -> Message:
         else:
             msg.errors.append(f"malformed header: {line}")
 
-    lines = [ln.rstrip() for ln in body_part.split("\n")]
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        if not line or line == "---":
-            i += 1
-            continue
-
-        hm = _COL_HEADER.match(line)
-        if hm:
-            rtype = hm.group(1)
-            cols = [c.strip() for c in hm.group(2).split(",")]
-            rows: list[list[tuple[str, bool]]] = []
-            i += 1
-            while i < len(lines):
-                row = lines[i].strip()
-                if not row or row.startswith("#") or row == "---":
-                    break
-                fields, mval, ridval = _strip_trailing_tags(row)
-                cells = split_fields(fields)
-                rows.append(cells)
-                rec = Record(kind=rtype, name=rtype, from_columnar=True, raw=lines[i],
-                             rid=ridval, m=mval)
-                for col, (val, _q) in zip(cols, cells):
-                    rec.kv[col] = val
-                msg.records.append(rec)
-                i += 1
-            msg.blocks.append(ColumnarBlock(rtype=rtype, columns=cols, rows=rows, raw_header=line))
-            continue
-
-        msg.records.append(_parse_record(line))
-        i += 1
-
+    _parse_body_lines(body_part, msg)
     return msg
 
 
